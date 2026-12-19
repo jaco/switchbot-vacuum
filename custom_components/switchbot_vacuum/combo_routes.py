@@ -15,7 +15,7 @@ def latest_combo_report(data: Any) -> dict | None:
     records = [
         r for r in data["recordList"]
         if isinstance(r, dict) and r.get("status") == 1
-        and r.get("action") in ("clean_rooms", "clean_all", "clean_area", "clean_zone")
+        and r.get("action") in ("clean_rooms", "clean_all", "clean_area", "clean_areas", "clean_zone")
         and type(r.get("timestamp")) in (int, float) and math.isfinite(r["timestamp"])
         and isinstance(r.get("data"), dict) and isinstance(r["data"].get("resource"), str)
         and isinstance(r.get("taskID"), str)
