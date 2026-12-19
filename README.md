@@ -317,7 +317,7 @@ K10+ controls require an internet connection and use an unofficial cloud API, wh
 
 The Combo works independently of Home Assistant's SwitchBot Cloud integration. Status uses this integration's SwitchBot account connection. To enable controls, open **Settings → Devices & services → SwitchBot Vacuum → Configure** and enter the SwitchBot developer API token and secret from the SwitchBot app. The integration validates them against the selected Combo. Removing the credentials disables controls while leaving status available.
 
-The standard vacuum actions start a sweep at fan level 1 for one pass, pause, return to base and change suction. The fan-speed action also sets the pass count to one. Use `switchbot_vacuum.clean_combo` for an explicit `mode` (sweep or mop), `fan_level` (1–4) and `times`. Use `switchbot_vacuum.set_combo_volume` for volume (0–100).
+The standard vacuum actions start a sweep at fan level 1 for one pass, pause, return to base and change suction. The fan-speed action also sets the pass count to one. Use `switchbot_vacuum.set_combo_parameters` to change fan level and passes without starting a clean. Public status also exposes the reported task type and online status as vacuum attributes. Use `switchbot_vacuum.clean_combo` for an explicit `mode` (sweep or mop), `fan_level` (1–4) and `times`. Use `switchbot_vacuum.set_combo_volume` for volume (0–100).
 
 Fit the appropriate cleaning attachment before starting. Combo room cleaning is not implemented. These commands use the [SwitchBot public API](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/robot-vacuum/k10-pro-combo.md) and require internet access. They have not yet been verified on physical Combo hardware.
 
@@ -332,3 +332,19 @@ Fit the appropriate cleaning attachment before starting. Combo room cleaning is 
 ## License
 
 MIT
+
+
+### Combo capability coverage
+
+| Function | Availability |
+| --- | --- |
+| Sweep or mop, fan level, passes | Public API via `clean_combo` |
+| Pause, dock, fan speed | Standard vacuum actions via public API |
+| Change fan level and passes | `set_combo_parameters` via public API |
+| Speaker volume | `set_combo_volume` via public API |
+| Battery, working status, task type, online status | Status polling, with public credentials for public status |
+| Room selection, maps, zones, map editing | No documented Combo public API; private support unverified |
+| Station operations, scheduling, quiet hours, maintenance and history | No documented Combo public API controls; private support unverified |
+
+The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The existing K10+ room implementation uses a separate vendor service and has not been verified for the Combo. The public API does not document a separate resume, stop, or locate command for this model.
+
