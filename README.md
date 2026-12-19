@@ -346,7 +346,8 @@ MIT
 | Problem binary sensor | Private error list, with public `InTrouble` fallback |
 | Room selection and map room names | Private cloud map download and `clean_rooms` | 
 | Saved map display | Camera entity with room outlines and names |
-| Live position, zones and map editing | Not implemented |
+| Live position and cleaning trail | Private cloud monitor and completed cleaning reports |
+| Zones and map editing | Not implemented |
 | Station operations, scheduling, quiet hours, maintenance and history | No documented Combo public API controls; private support unverified |
 
 The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The Combo uses its own private map endpoints and reads room labels from the current map archive. The public API does not document a separate resume, stop, or locate command for this model.
@@ -365,9 +366,16 @@ and room names. The image is rendered in Home Assistant from the current map
 archive and is held in memory. It refreshes with the room data every 24 hours.
 Call `switchbot_vacuum.force_refresh` to reload it after editing the map.
 
-The camera displays the saved occupancy image. Live robot position, cleaning
-trails, obstacles and map editing are not yet supported. The camera is unavailable
-if the current archive does not contain a supported map format.
+While the Combo is cleaning, the camera adds a green trail and an orange marker
+for the most recently reported robot position. It polls approximately every
+15 seconds. The marker disappears when the robot pauses, docks or stops
+reporting positions. After docking, the latest completed cleaning report is
+displayed when its map matches the saved floor plan. The camera's `route`
+attribute indicates whether it shows a live, current or last-clean route.
+The monitor closes when cleaning stops or the integration unloads. This uses
+private SwitchBot cloud endpoints and requires an internet connection.
+Obstacles and map editing are not supported. The camera is unavailable if the
+current archive does not contain a supported map format.
 
 ### Combo room cleaning
 
