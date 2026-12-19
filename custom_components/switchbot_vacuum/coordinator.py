@@ -20,7 +20,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
-from .combo_private import combo_room_labels, current_map_resource
+from .combo_private import current_map_resource, download_combo_rooms
 from .k10_api import CLEAN_MODES, WONDER, K10Api, K10ProtocolError, room_names
 
 from .const import (
@@ -527,19 +527,9 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 region = creds.get("awsRegion") or S3_REGION
                 if not isinstance(region, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-\d+", region):
                     raise ValueError("Invalid storage region")
-                import aiobotocore.session
-                s3_session = aiobotocore.session.get_session()
-                async with s3_session.create_client(
-                    "s3", region_name=region, aws_access_key_id=creds["AccessKeyId"],
-                    aws_secret_access_key=creds["SecretAccessKey"], aws_session_token=creds["SessionToken"],
-                ) as s3:
-                    result = await s3.get_object(Bucket=bucket, Key=resource)
-                    body = result["Body"]
-                    try:
-                        archive = await body.read(40_000_001)
-                    finally:
-                        body.close()
-                self._rooms = combo_room_labels(archive)
+                self._rooms = await self.hass.async_add_executor_job(
+                    download_combo_rooms, bucket, resource, region, creds
+                )
                 self._last_room_refresh = time.time()
             except Exception as exc:
                 # Signed storage URLs and credentials must never appear in logs.

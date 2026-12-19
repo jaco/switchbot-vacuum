@@ -61,6 +61,32 @@ def combo_room_labels(archive_bytes: bytes) -> dict[str, str]:
     return rooms
 
 
+def download_combo_rooms(
+    bucket: str, resource: str, region: str, credentials: dict[str, Any]
+) -> dict[str, str]:
+    """Download and parse a map in an executor thread."""
+    import botocore.session
+    from botocore.config import Config
+
+    client = botocore.session.get_session().create_client(
+        "s3",
+        region_name=region,
+        aws_access_key_id=credentials["AccessKeyId"],
+        aws_secret_access_key=credentials["SecretAccessKey"],
+        aws_session_token=credentials["SessionToken"],
+        config=Config(connect_timeout=10, read_timeout=30, retries={"max_attempts": 1}),
+    )
+    try:
+        body = client.get_object(Bucket=bucket, Key=resource)["Body"]
+        try:
+            archive = body.read(40_000_001)
+        finally:
+            body.close()
+        return combo_room_labels(archive)
+    finally:
+        client.close()
+
+
 def room_clean_parameters(
     rooms: list[str], mode: str, fan_level: int, times: int, force_order: bool
 ) -> dict[str, Any]:
