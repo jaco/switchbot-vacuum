@@ -9,6 +9,7 @@ import re
 import time
 import uuid
 import zipfile
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 
@@ -20,7 +21,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
-from .combo_private import combo_error_codes, current_map_resource, download_combo_map
+from .combo_map import render_combo_map
+from .combo_private import (
+    combo_error_codes, current_map_resource, download_combo_map, download_combo_report,
+)
+from .combo_routes import latest_combo_report, valid_poses
 from .k10_api import CLEAN_MODES, WONDER, K10Api, K10ProtocolError, room_names
 
 from .const import (
@@ -105,6 +110,20 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._combo_room_refresh_running = False
         self._combo_room_lock = asyncio.Lock()
         self.combo_map_image: bytes | None = None
+        self.combo_map_route = "none"
+        self._combo_frame: bytes | None = None
+        self._combo_map_id: str | None = None
+        self._combo_track: list = []
+        self._combo_pose: list | None = None
+        self._combo_task_id: str | None = None
+        self._combo_track_index = 0
+        self._combo_monitor_open = False
+        self._combo_route_task: asyncio.Task | None = None
+        self._combo_routes_stopping = False
+        self._combo_report_time = float("-inf")
+        self._combo_live_end = float("-inf")
+        self._combo_last_report_id: str | None = None
+        self._combo_pose_time = float("-inf")
 
         super().__init__(
             hass,
@@ -514,6 +533,11 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 if location is None:
                     self._rooms = {}
                     self.combo_map_image = None
+                    self._combo_frame = None
+                    self._combo_map_id = None
+                    self._combo_track = []
+                    self._combo_pose = None
+                    self.combo_map_route = "none"
                     self._last_room_refresh = time.time()
                     return
                 bucket, resource = location
@@ -529,16 +553,179 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 region = creds.get("awsRegion") or S3_REGION
                 if not isinstance(region, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-\d+", region):
                     raise ValueError("Invalid storage region")
-                rooms, image = await self.hass.async_add_executor_job(
+                rooms, image, frame, map_id = await self.hass.async_add_executor_job(
                     download_combo_map, bucket, resource, region, creds
                 )
                 self._rooms = rooms
+                if map_id != self._combo_map_id:
+                    self._combo_track = []
+                    self._combo_pose = None
+                    self._combo_task_id = None
+                    self._combo_last_report_id = None
+                    self._combo_report_time = float("-inf")
+                    self.combo_map_route = "none"
+                self._combo_frame, self._combo_map_id = frame, map_id
                 self.combo_map_image = image
                 self._last_room_refresh = time.time()
             except Exception as exc:
                 # Signed storage URLs and credentials must never appear in logs.
                 self._last_room_refresh = time.time() - 86400 + 300
                 _LOGGER.warning("Combo map refresh failed (%s)", type(exc).__name__)
+
+    async def _combo_route_request(
+        self, path: str, payload: dict | None = None, expected: int = 200
+    ) -> Any:
+        """Call the Combo account endpoint without logging response data."""
+        base = (self.wonderlab_endpoint or "").rstrip("/")
+        if not base or not self.device_mac:
+            raise ValueError("Missing Combo connection")
+        session = async_get_clientsession(self.hass)
+        async with session.post(
+            f"{base}/{path}", headers=self._headers(),
+            json={"deviceID": self.device_mac, **(payload or {})},
+            timeout=aiohttp.ClientTimeout(total=API_TIMEOUT), allow_redirects=False,
+        ) as response:
+            response.raise_for_status()
+            result = await response.json()
+        if not isinstance(result, dict) or result.get("resultCode") != expected:
+            raise ValueError("Combo route request rejected")
+        return result.get("data")
+
+    async def _close_combo_monitor(self) -> None:
+        """Release the account's live monitor when it is no longer needed."""
+        if self._combo_monitor_open:
+            self._combo_monitor_open = False
+            try:
+                await self._combo_route_request("sweeper/v1/task/monitor/close")
+            except (aiohttp.ClientError, TimeoutError, ValueError):
+                _LOGGER.debug("Combo monitor close failed")
+
+    async def async_stop_combo_routes(self, event: Any = None) -> None:
+        """Stop the route task and release the monitor on shutdown or unload."""
+        self._combo_routes_stopping = True
+        task = self._combo_route_task
+        if task and task is not asyncio.current_task() and not task.done():
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        await self._close_combo_monitor()
+
+    async def _render_combo_route(self, frame: bytes) -> None:
+        """Render off the event loop and discard results for an obsolete map."""
+        image = await self.hass.async_add_executor_job(
+            render_combo_map, frame, list(self._combo_track), self._combo_pose
+        )
+        if self._combo_frame is frame:
+            self.combo_map_image = image
+            self.async_update_listeners()
+
+    async def _refresh_combo_route(self, work_status: Any) -> None:
+        """Read live poses while cleaning and the latest report while docked."""
+        try:
+            await self._ensure_token()
+            frame, map_id = self._combo_frame, self._combo_map_id
+            active = work_status in (8, 9, 10)
+            if not active:
+                await self._close_combo_monitor()
+                if self.combo_map_route == "live":
+                    self.combo_map_route = "current_clean"
+                if self._combo_pose is not None:
+                    self._combo_pose = None
+                    if frame:
+                        await self._render_combo_route(frame)
+                if work_status not in (2, 3) or not frame or not map_id:
+                    return
+                if time.monotonic() - self._combo_report_time < 300:
+                    return
+                self._combo_report_time = time.monotonic()
+                data = await self._combo_route_request("sweeper/v1/taskRecord/list", {"page": 0})
+                record = latest_combo_report(data)
+                if not record or record["taskID"] == self._combo_last_report_id:
+                    return
+                if (self._combo_task_id and record["taskID"] != self._combo_task_id
+                        and time.monotonic() - self._combo_live_end < 300):
+                    self._combo_report_time = float("-inf")
+                    return
+                resource = record["data"]["resource"]
+                if not resource or "://" in resource or ".." in resource.split("/"):
+                    raise ValueError("Invalid report resource")
+                maps = await self._combo_route_request("sweeper/v1/map/listMapv2", expected=100)
+                location = current_map_resource(maps or {})
+                policy = await self._combo_route_request("sweeper/v1/task/getPolicy", expected=100)
+                region = policy.get("awsRegion") or S3_REGION
+                if not location or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-\d+", region):
+                    raise ValueError("Invalid report storage")
+                points = await self.hass.async_add_executor_job(
+                    download_combo_report, location[0], resource, region, policy, map_id
+                )
+                if points and self._combo_frame is frame:
+                    self._combo_track = points
+                    self._combo_last_report_id = record["taskID"]
+                    self.combo_map_route = "last_clean"
+                    await self._render_combo_route(frame)
+                return
+            self._combo_live_end = time.monotonic()
+            if not frame or not map_id:
+                return
+            shadow = await self.async_get_properties([1010, 1032, 1055])
+            task, map_info = shadow.get(1032), shadow.get(1055)
+            if isinstance(task, str):
+                task = json.loads(task)
+            if isinstance(map_info, str):
+                map_info = json.loads(map_info)
+            if (not isinstance(task, dict) or not isinstance(map_info, dict)
+                    or map_info.get("mapID") != map_id or shadow.get(1010) not in (8, 9, 10)):
+                await self._close_combo_monitor()
+                return
+            task_id = task.get("taskId")
+            if not isinstance(task_id, str) or not task_id:
+                return
+            if task_id != self._combo_task_id:
+                self._combo_task_id = task_id
+                self._combo_track = []
+                self._combo_track_index = 0
+                self._combo_pose = None
+                self.combo_map_route = "none"
+            if not self._combo_monitor_open:
+                await self._combo_route_request("sweeper/v1/task/monitor/open")
+                self._combo_monitor_open = True
+            start = self._combo_track_index
+            data = await self._combo_route_request("sweeper/v1/task/trackPose", {
+                "taskID": task_id, "startIndex": start, "endIndex": start + 10000,
+            })
+            if not isinstance(data, dict) or self._combo_frame is not frame:
+                return
+            points = valid_poses(data.get("data"))
+            if points:
+                if self._combo_track and self._combo_track[-1] == points[0]:
+                    points = points[1:]
+                self._combo_track = (self._combo_track + points)[-100_000:]
+                if self._combo_track:
+                    self._combo_pose = self._combo_track[-1]
+                    self._combo_pose_time = time.monotonic()
+                    self.combo_map_route = "live"
+                    await self._render_combo_route(frame)
+            elif self._combo_pose is not None and time.monotonic() - self._combo_pose_time > 45:
+                self._combo_pose = None
+                await self._render_combo_route(frame)
+            end = data.get("endIndex")
+            if type(end) is int and end >= start:
+                self._combo_track_index = end
+        except Exception as exc:
+            _LOGGER.debug("Combo route unavailable (%s)", type(exc).__name__)
+            if self._combo_pose is not None:
+                self._combo_pose = None
+                if self._combo_frame:
+                    await self._render_combo_route(self._combo_frame)
+
+    def _schedule_combo_route(self, work_status: Any) -> None:
+        """Keep one route request in flight and poll faster during cleaning."""
+        if self._combo_routes_stopping:
+            return
+        active = work_status in (8, 9, 10)
+        self.update_interval = timedelta(seconds=15 if active else UPDATE_INTERVAL_SECONDS)
+        if self._combo_route_task is None or self._combo_route_task.done():
+            self._combo_route_task = self.hass.async_create_task(self._refresh_combo_route(work_status))
 
     async def async_refresh_rooms(self) -> None:
         """Refresh rooms — branches per device type."""
@@ -624,6 +811,8 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             await self.async_refresh_rooms()
             if self.data is not None and (self._rooms or self._is_k10_combo()):
                 self.async_set_updated_data(self.data | {"rooms": self._rooms})
+                if self._is_k10_combo():
+                    self._schedule_combo_route(self.data.get("work_status"))
         except Exception:
             _LOGGER.debug("Background room refresh failed", exc_info=True)
         finally:
@@ -708,6 +897,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             self._combo_status_time = time.monotonic()
         public_status = self._combo_status
         errors = combo_error_codes(status.get("errorList"))
+        self._schedule_combo_route(status.get("workStatus"))
         return {
             "online": status.get("online_status") == "online",
             "battery": battery,

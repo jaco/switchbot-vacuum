@@ -48,8 +48,25 @@ def _png(width: int, height: int, pixels: bytearray) -> bytes:
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-def render_combo_map(data: bytes) -> bytes:
-    """Render the saved map and room outlines. No robot position is assumed."""
+def prepare_combo_frame(data: bytes) -> tuple[bytes, str | None]:
+    """Keep only the map members needed for rendering, plus its identity."""
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        members = {
+            "refined/map.pgm": _read_member(source, "refined/map.pgm", 1_100_000),
+            "refined/map.json": _read_member(source, "refined/map.json", 4096),
+            "labels.json": _read_member(source, "labels.json", 2_000_000),
+        }
+        info = json.loads(_read_member(source, "mapinfo.json", 8192)) if "mapinfo.json" in source.namelist() else {}
+    identity = info.get("uuid") if isinstance(info, dict) else None
+    frame = io.BytesIO()
+    with zipfile.ZipFile(frame, "w", compression=zipfile.ZIP_DEFLATED) as target:
+        for name, content in members.items():
+            target.writestr(name, content)
+    return frame.getvalue(), identity if isinstance(identity, str) else None
+
+
+def render_combo_map(data: bytes, track: list | None = None, pose: list | None = None) -> bytes:
+    """Render the saved map, optional recorded track and last reported pose."""
     if len(data) > 40_000_000:
         raise ValueError("Map archive exceeds size limit")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -99,14 +116,17 @@ def render_combo_map(data: bytes) -> bytes:
             offset = (y * out_w + x) * 3
             pixels[offset:offset + 3] = bytes(colour)
 
-    def line(a: tuple[int, int], b: tuple[int, int]) -> None:
+    def line(a: tuple[int, int], b: tuple[int, int], colour=(56, 125, 181), thick=False) -> None:
         x, y = a
         x2, y2 = b
         dx, dy = abs(x2 - x), -abs(y2 - y)
         sx, sy = 1 if x < x2 else -1, 1 if y < y2 else -1
         error = dx + dy
         while True:
-            dot(x, y, (56, 125, 181))
+            dot(x, y, colour)
+            if thick:
+                dot(x + 1, y, colour)
+                dot(x, y + 1, colour)
             if x == x2 and y == y2:
                 break
             twice = 2 * error
@@ -150,6 +170,38 @@ def render_combo_map(data: bytes) -> bytes:
         label = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().upper()[:20]
         if label:
             captions.append((round(cx), round(cy), label))
+
+    def project(p):
+        if (not isinstance(p, (list, tuple)) or len(p) < 2
+                or not all(type(v) in (int, float) and math.isfinite(v) for v in p[:2])):
+            return None
+        x, y = point(p[0], p[1])
+        if not (0 <= x < width and 0 <= y < height):
+            return None
+        return round(x * scale), round(y * scale)
+
+    previous = None
+    for sample in (track or [])[:100_000]:
+        pixel = project(sample)
+        if pixel is None:
+            previous = None
+            continue
+        if previous is not None:
+            last, last_pixel = previous
+            # Do not join separate segments or bridge large gaps.
+            same_segment = len(last) < 5 or len(sample) < 5 or last[4] == sample[4]
+            if same_segment and math.hypot(sample[0] - last[0], sample[1] - last[1]) <= 2:
+                line(last_pixel, pixel, (28, 133, 91), thick=True)
+        previous = sample, pixel
+
+    marker = project(pose)
+    if marker is not None:
+        x, y = marker
+        for yy in range(y - 10, y + 11):
+            for xx in range(x - 10, x + 11):
+                distance = math.hypot(xx - x, yy - y)
+                if distance <= 10:
+                    dot(xx, yy, (235, 126, 24) if distance <= 7 else (255, 255, 255))
 
     font_scale = 2 if out_w >= 400 else 1
     for cx, cy, label in captions:

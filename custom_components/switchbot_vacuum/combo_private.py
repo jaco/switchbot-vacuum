@@ -119,17 +119,27 @@ def download_combo_rooms(
 
 def download_combo_map(
     bucket: str, resource: str, region: str, credentials: dict[str, Any]
-) -> tuple[dict[str, str], bytes | None]:
+) -> tuple[dict[str, str], bytes | None, bytes | None, str | None]:
     """Download room names and render the saved map in one request."""
-    from .combo_map import render_combo_map
+    from .combo_map import prepare_combo_frame, render_combo_map
 
     archive = _download_combo_archive(bucket, resource, region, credentials)
     rooms = combo_room_labels(archive)
     try:
-        image = render_combo_map(archive)
+        frame, map_id = prepare_combo_frame(archive)
+        image = render_combo_map(frame)
     except (ValueError, KeyError, TypeError, OverflowError, zipfile.BadZipFile):
-        image = None
-    return rooms, image
+        image, frame, map_id = None, None, None
+    return rooms, image, frame, map_id
+
+
+def download_combo_report(
+    bucket: str, resource: str, region: str, credentials: dict[str, Any], map_id: str
+) -> list:
+    """Download a completed route without storing the report or credentials."""
+    from .combo_routes import report_track
+
+    return report_track(_download_combo_archive(bucket, resource, region, credentials), map_id)
 
 
 def room_clean_parameters(

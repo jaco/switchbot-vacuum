@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant
 
 from .const import DEVICE_TYPE_K10_COMBO, DOMAIN
@@ -22,6 +22,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    if entry.data.get("device_type") == DEVICE_TYPE_K10_COMBO:
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, coordinator.async_stop_combo_routes)
+        )
     platforms = [Platform.VACUUM, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CAMERA] if entry.data.get("device_type") == DEVICE_TYPE_K10_COMBO else PLATFORMS
     await hass.config_entries.async_forward_entry_setups(entry, platforms)
 
@@ -32,5 +36,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     platforms = [Platform.VACUUM, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CAMERA] if entry.data.get("device_type") == DEVICE_TYPE_K10_COMBO else PLATFORMS
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, platforms):
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        if entry.data.get("device_type") == DEVICE_TYPE_K10_COMBO:
+            await coordinator.async_stop_combo_routes()
         hass.data[DOMAIN].pop(entry.entry_id)
     return unload_ok

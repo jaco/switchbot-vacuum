@@ -37,6 +37,14 @@ class SwitchBotComboMap(CoordinatorEntity[SwitchBotS10Coordinator], Camera):
         """Report availability once a map has been rendered."""
         return super().available and self.coordinator.combo_map_image is not None
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Describe the displayed route without exposing coordinates."""
+        return {
+            "route": self.coordinator.combo_map_route,
+            "robot_position_available": self.coordinator._combo_pose is not None,
+        }
+
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
