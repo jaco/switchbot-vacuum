@@ -20,7 +20,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
-from .combo_private import combo_error_codes, current_map_resource, download_combo_rooms
+from .combo_private import combo_error_codes, current_map_resource, download_combo_map
 from .k10_api import CLEAN_MODES, WONDER, K10Api, K10ProtocolError, room_names
 
 from .const import (
@@ -104,6 +104,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._combo_status_time: float = float('-inf')
         self._combo_room_refresh_running = False
         self._combo_room_lock = asyncio.Lock()
+        self.combo_map_image: bytes | None = None
 
         super().__init__(
             hass,
@@ -512,6 +513,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 location = current_map_resource(maps.get("data") or {})
                 if location is None:
                     self._rooms = {}
+                    self.combo_map_image = None
                     self._last_room_refresh = time.time()
                     return
                 bucket, resource = location
@@ -527,9 +529,11 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 region = creds.get("awsRegion") or S3_REGION
                 if not isinstance(region, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-\d+", region):
                     raise ValueError("Invalid storage region")
-                self._rooms = await self.hass.async_add_executor_job(
-                    download_combo_rooms, bucket, resource, region, creds
+                rooms, image = await self.hass.async_add_executor_job(
+                    download_combo_map, bucket, resource, region, creds
                 )
+                self._rooms = rooms
+                self.combo_map_image = image
                 self._last_room_refresh = time.time()
             except Exception as exc:
                 # Signed storage URLs and credentials must never appear in logs.

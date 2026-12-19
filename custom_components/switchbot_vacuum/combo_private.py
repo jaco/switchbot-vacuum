@@ -82,10 +82,10 @@ def combo_room_labels(archive_bytes: bytes) -> dict[str, str]:
     return rooms
 
 
-def download_combo_rooms(
+def _download_combo_archive(
     bucket: str, resource: str, region: str, credentials: dict[str, Any]
-) -> dict[str, str]:
-    """Download and parse a map in an executor thread."""
+) -> bytes:
+    """Download a map in an executor thread without saving credentials or data."""
     import botocore.session
     from botocore.config import Config
 
@@ -103,9 +103,33 @@ def download_combo_rooms(
             archive = body.read(40_000_001)
         finally:
             body.close()
-        return combo_room_labels(archive)
+        if len(archive) > 40_000_000:
+            raise ValueError("Map exceeds size limit")
+        return archive
     finally:
         client.close()
+
+
+def download_combo_rooms(
+    bucket: str, resource: str, region: str, credentials: dict[str, Any]
+) -> dict[str, str]:
+    """Download room names from a map."""
+    return combo_room_labels(_download_combo_archive(bucket, resource, region, credentials))
+
+
+def download_combo_map(
+    bucket: str, resource: str, region: str, credentials: dict[str, Any]
+) -> tuple[dict[str, str], bytes | None]:
+    """Download room names and render the saved map in one request."""
+    from .combo_map import render_combo_map
+
+    archive = _download_combo_archive(bucket, resource, region, credentials)
+    rooms = combo_room_labels(archive)
+    try:
+        image = render_combo_map(archive)
+    except (ValueError, KeyError, TypeError, OverflowError, zipfile.BadZipFile):
+        image = None
+    return rooms, image
 
 
 def room_clean_parameters(
