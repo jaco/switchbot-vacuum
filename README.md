@@ -343,18 +343,31 @@ MIT
 | Change fan level and passes | `set_combo_parameters` via public API |
 | Speaker volume | `set_combo_volume` via public API |
 | Battery, working status, task type, online status | Status polling, with public credentials for public status |
-| Problem binary sensor | Public `InTrouble` status, unavailable when public status is unknown |
+| Problem binary sensor | Private error list, with public `InTrouble` fallback |
 | Room selection and map room names | Private cloud map download and `clean_rooms` | 
-| Map display, zones and map editing | Not implemented |
+| Saved map display | Camera entity with room outlines and names |
+| Live position, zones and map editing | Not implemented |
 | Station operations, scheduling, quiet hours, maintenance and history | No documented Combo public API controls; private support unverified |
 
-The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The Combo uses its own private map endpoints and reads room labels from the current map archive. Map graphics and editing are not exposed. The public API does not document a separate resume, stop, or locate command for this model.
+The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The Combo uses its own private map endpoints and reads room labels from the current map archive. The public API does not document a separate resume, stop, or locate command for this model.
 
 ### Combo error reporting
 
 The Combo error sensor and problem binary sensor read the private status response's `errorList`. They work with the integration's account connection. An empty list clears the problem. A missing or malformed list makes the error sensor unavailable, and the problem sensor can use the public status if configured.
 
 On one K10+ Pro Combo, the app's “Robot Stuck” warning coincided with code `2009`. The Combo reports this as `stuck`. Other codes remain visible as `error_<code>` until verified. The `error_codes` and `error_types` attributes retain all active errors. Code meanings are model-specific.
+
+### Combo map camera
+
+The Combo exposes a camera entity named **Map** on the vacuum device. Add it to a
+dashboard using a Picture Entity card to view the saved floor plan, room outlines
+and room names. The image is rendered in Home Assistant from the current map
+archive and is held in memory. It refreshes with the room data every 24 hours.
+Call `switchbot_vacuum.force_refresh` to reload it after editing the map.
+
+The camera displays the saved occupancy image. Live robot position, cleaning
+trails, obstacles and map editing are not yet supported. The camera is unavailable
+if the current archive does not contain a supported map format.
 
 ### Combo room cleaning
 
