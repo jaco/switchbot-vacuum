@@ -17,6 +17,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
 from .k10_api import CLEAN_MODES, WONDER, K10Api, K10ProtocolError, room_names
 
 from .const import (
@@ -96,6 +97,8 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._last_room_refresh: float = 0
         self._k10_api: K10Api | None = None
         self._k10_group_id: str | None = None
+        self._combo_status: dict[str, Any] = {}
+        self._combo_status_time: float = float('-inf')
 
         super().__init__(
             hass,
@@ -271,6 +274,26 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                     _LOGGER.info("Found product_key for %s: %s", self.device_mac, key)
                 break
         return key
+
+    @property
+    def combo_controls_configured(self) -> bool:
+        """Return whether this entry has public API credentials."""
+        return bool(self.entry.options.get(CONF_API_TOKEN) and self.entry.options.get(CONF_API_SECRET))
+
+    def _combo_api(self) -> ComboApi:
+        """Create a client for this entry without another HA integration."""
+        return ComboApi(
+            async_get_clientsession(self.hass), self.device_mac or "",
+            self.entry.options.get(CONF_API_TOKEN, ""), self.entry.options.get(CONF_API_SECRET, ""),
+        )
+
+    async def async_combo_command(self, command: str, parameter: Any = "default") -> None:
+        """Send a documented Combo command once."""
+        if not self._is_k10_combo() or not self.combo_controls_configured:
+            raise HomeAssistantError("Configure Combo API credentials in the integration options")
+        await self._combo_api().command(command, parameter)
+        self._combo_status_time = float('-inf')
+        await self.async_request_refresh()
 
     async def async_send_action(
         self, identifier: str, input_data: dict[str, Any] | None = None
@@ -587,10 +610,19 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             battery = None
         if battery is not None and not 0 <= battery <= 100:
             battery = None
+        if self.combo_controls_configured and time.monotonic() - self._combo_status_time > 90:
+            try:
+                self._combo_status = await self._combo_api().status()
+            except ComboApiError as exc:
+                self._combo_status = {}
+                _LOGGER.debug("Combo public status unavailable: %s", exc)
+            self._combo_status_time = time.monotonic()
+        public_status = self._combo_status
         return {
             "online": status.get("online_status") == "online",
             "battery": battery,
             "work_status": status.get("workStatus"),
+            "combo_working_status": public_status.get("workingStatus"),
             "clean_mode": {},
             "clean_summary": {},
             "rooms": {},

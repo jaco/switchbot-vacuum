@@ -15,7 +15,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_platform
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -46,6 +45,7 @@ from .const import (
     K10_WORK_STATUS_PAUSED,
     K10_WORK_STATUS_STANDBY,
 )
+from .combo_api import ComboApiError
 from .coordinator import SwitchBotS10Coordinator
 from .k10_api import K10ProtocolError
 
@@ -126,6 +126,21 @@ async def async_setup_entry(
     )
 
     platform.async_register_entity_service(
+        "clean_combo",
+        {
+            vol.Required("mode"): vol.In(["sweep", "mop"]),
+            vol.Required("fan_level"): vol.All(vol.Coerce(int), vol.Range(min=1, max=4)),
+            vol.Required("times", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=2639999)),
+        },
+        "async_clean_combo",
+    )
+    platform.async_register_entity_service(
+        "set_combo_volume",
+        {vol.Required("volume"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100))},
+        "async_set_combo_volume",
+    )
+
+    platform.async_register_entity_service(
         "force_refresh",
         {},
         "async_force_refresh",
@@ -155,7 +170,11 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         self._is_k10_pro = device_type == DEVICE_TYPE_K10PRO
         self._is_combo = device_type == DEVICE_TYPE_K10_COMBO
         if self._is_combo:
-            self._attr_supported_features = VacuumEntityFeature.STATE
+            self._attr_supported_features = VacuumEntityFeature.STATE | (
+                VacuumEntityFeature.START | VacuumEntityFeature.PAUSE
+                | VacuumEntityFeature.RETURN_HOME | VacuumEntityFeature.FAN_SPEED
+                if coordinator.combo_controls_configured else VacuumEntityFeature(0)
+            )
             self._attr_fan_speed_list = K10_FAN_SPEED_LIST
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.device_mac)},
@@ -165,50 +184,32 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
             sw_version=coordinator.data.get("firmware", ""),
         )
 
-    def _combo_cloud_entity(self) -> str | None:
-        """Find the matching official SwitchBot Cloud vacuum by device ID."""
-        if self.hass is None:
-            return None
-        registry = er.async_get(self.hass)
-        entity_id = registry.async_get_entity_id(
-            "vacuum", "switchbot_cloud", self.coordinator.device_mac
-        )
-        if entity_id is None:
-            return None
-        state = self.hass.states.get(entity_id)
-        return entity_id if state and state.state not in ("unknown", "unavailable") else None
-
-    async def _async_combo_service(self, service: str, **data: Any) -> None:
-        """Delegate a documented command to the matching cloud entity."""
-        entity_id = self._combo_cloud_entity()
-        if entity_id is None or self.hass is None:
-            raise HomeAssistantError("The matching SwitchBot Cloud vacuum is unavailable")
-        await self.hass.services.async_call(
-            "vacuum", service, {"entity_id": entity_id, **data}, blocking=True
-        )
-
-    @property
-    def supported_features(self) -> VacuumEntityFeature:
-        """Expose Combo controls when the official cloud entity is available."""
-        if getattr(self, "_is_combo", False):
-            if self._combo_cloud_entity() is None:
-                return VacuumEntityFeature.STATE
-            return (VacuumEntityFeature.STATE | VacuumEntityFeature.START
-                    | VacuumEntityFeature.PAUSE | VacuumEntityFeature.RETURN_HOME
-                    | VacuumEntityFeature.FAN_SPEED)
-        return self._attr_supported_features
+    async def _async_combo_command(self, command: str, parameter: Any = "default") -> None:
+        """Use this integration's own SwitchBot API client."""
+        try:
+            await self.coordinator.async_combo_command(command, parameter)
+        except ComboApiError as exc:
+            raise HomeAssistantError(str(exc)) from None
 
     @property
     def activity(self) -> VacuumActivity | None:
         """Return current activity."""
         status = self.coordinator.data.get("work_status", 0)
         if self._is_combo:
-            if self.hass and (entity_id := self._combo_cloud_entity()):
-                cloud_state = self.hass.states.get(entity_id)
-                try:
-                    return VacuumActivity(cloud_state.state)
-                except (ValueError, AttributeError):
-                    pass
+            public_status = self.coordinator.data.get("combo_working_status")
+            if public_status:
+                return {
+                    "StandBy": VacuumActivity.IDLE,
+                    "Clearing": VacuumActivity.CLEANING,
+                    "Paused": VacuumActivity.PAUSED,
+                    "GotoChargeBase": VacuumActivity.RETURNING,
+                    "Charging": VacuumActivity.DOCKED,
+                    "ChargeDone": VacuumActivity.DOCKED,
+                    "Dormant": VacuumActivity.IDLE,
+                    "InTrouble": VacuumActivity.ERROR,
+                    "InRemoteControl": VacuumActivity.CLEANING,
+                    "InDustCollecting": VacuumActivity.DOCKED,
+                }.get(public_status)
             # Status 3 was observed while the robot was docked.
             return VacuumActivity.DOCKED if status == 3 else None
         if self._is_k10 or self._is_k10_pro:
@@ -223,10 +224,6 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     def fan_speed(self) -> str | None:
         """Return current fan speed."""
         if self._is_combo:
-            if self.hass and (entity_id := self._combo_cloud_entity()):
-                state = self.hass.states.get(entity_id)
-                speed = state.attributes.get("fan_speed") if state else None
-                return speed if speed in K10_FAN_SPEED_LIST else None
             return None
         mode = self.coordinator.data.get("clean_mode", {})
         if self._is_k10 or self._is_k10_pro:
@@ -242,7 +239,8 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         summary = self.coordinator.data.get("clean_summary", {})
         attrs: dict[str, Any] = {}
         if self._is_combo:
-            return {"work_status": self.coordinator.data.get("work_status")}
+            return {"work_status": self.coordinator.data.get("work_status"),
+                    "working_status": self.coordinator.data.get("combo_working_status")}
 
         if isinstance(mode, dict):
             attrs["times"] = mode.get("times", 1)
@@ -267,10 +265,26 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         new_data["work_status"] = work_status
         self.coordinator.async_set_updated_data(new_data)
 
+    async def async_clean_combo(self, mode: str, fan_level: int, times: int) -> None:
+        """Start Combo cleaning with an explicit mode and settings."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action is only available for the Combo")
+        await self._async_combo_command("startClean", {
+            "action": mode, "param": {"fanLevel": fan_level, "times": times},
+        })
+
+    async def async_set_combo_volume(self, volume: int) -> None:
+        """Set the Combo's speaker volume."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action is only available for the Combo")
+        await self._async_combo_command("setVolume", str(volume))
+
     async def async_start(self) -> None:
         """Start cleaning."""
         if self._is_combo:
-            await self._async_combo_service("start")
+            await self._async_combo_command("startClean", {
+                "action": "sweep", "param": {"fanLevel": 1, "times": 1},
+            })
             return
         if self._is_k10 or self._is_k10_pro:
             await self.coordinator.async_send_action(
@@ -309,7 +323,7 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     async def async_pause(self) -> None:
         """Pause cleaning."""
         if self._is_combo:
-            await self._async_combo_service("pause")
+            await self._async_combo_command("pause")
             return
         if self._is_k10 or self._is_k10_pro:
             await self.coordinator.async_send_action("PauseRobot")
@@ -321,7 +335,7 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     async def async_return_to_base(self, **kwargs: Any) -> None:
         """Return to charging base."""
         if self._is_combo:
-            await self._async_combo_service("return_to_base")
+            await self._async_combo_command("dock")
             return
         if self._is_k10 or self._is_k10_pro:
             await self.coordinator.async_send_action("ReturnChargeBase")
@@ -333,9 +347,11 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     async def async_set_fan_speed(self, fan_speed: str, **kwargs: Any) -> None:
         """Set fan speed."""
         if self._is_combo:
-            if fan_speed not in K10_FAN_SPEED_LIST:
+            if fan_speed not in K10_FAN_SPEEDS:
                 raise HomeAssistantError("Unsupported Combo fan speed")
-            await self._async_combo_service("set_fan_speed", fan_speed=fan_speed)
+            await self._async_combo_command("changeParam", {
+                "fanLevel": K10_FAN_SPEEDS[fan_speed] + 1, "times": 1,
+            })
             return
         if self._is_k10:
             if fan_speed not in K10_FAN_SPEEDS:
@@ -447,5 +463,4 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         self._optimistic_update(K10_WORK_STATUS_CLEANING)
         # The immediate cloud read can still report the pre-start docked state.
         # Let the existing periodic coordinator poll observe the published status.
-
 

@@ -61,3 +61,53 @@ force_refresh:
     entity:
       domain: vacuum
       integration: switchbot_vacuum
+
+clean_combo:
+  name: "Clean Combo"
+  description: "Start a K10+ Pro Combo sweep or mop using the SwitchBot API."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    mode:
+      name: "Mode"
+      required: true
+      selector:
+        select:
+          options:
+            - "sweep"
+            - "mop"
+    fan_level:
+      name: "Fan level"
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4
+          step: 1
+    times:
+      name: "Passes"
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 2639999
+          step: 1
+
+set_combo_volume:
+  name: "Set Combo volume"
+  description: "Set the K10+ Pro Combo speaker volume."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    volume:
+      name: "Volume"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1

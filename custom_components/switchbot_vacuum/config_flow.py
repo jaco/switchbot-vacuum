@@ -7,10 +7,15 @@ from typing import Any
 import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import ConfigEntryAuthFailed
 
+from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
 from .const import (
+    DEVICE_TYPE_K10_COMBO,
     CONF_DEVICE_MAC,
     CONF_PASSWORD,
     CONF_PRODUCT_KEY,
@@ -40,6 +45,12 @@ class SwitchBotS10ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._username: str = ""
         self._password: str = ""
         self._devices: list[dict[str, Any]] = []
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> config_entries.OptionsFlow:
+        """Return the Combo control options flow."""
+        return ComboOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -173,5 +184,44 @@ class SwitchBotS10ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id=step_id,
             data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+            errors=errors,
+        )
+
+
+class ComboOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Configure optional public API controls for the Combo."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Validate credentials against this device before saving."""
+        if self.config_entry.data.get("device_type") != DEVICE_TYPE_K10_COMBO:
+            return self.async_abort(reason="not_combo")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            options = dict(self.config_entry.options)
+            if user_input.get("remove_credentials"):
+                options.pop(CONF_API_TOKEN, None)
+                options.pop(CONF_API_SECRET, None)
+                return self.async_create_entry(title="", data=options)
+            token = user_input.get(CONF_API_TOKEN, "").strip()
+            secret = user_input.get(CONF_API_SECRET, "").strip()
+            try:
+                client = ComboApi(
+                    async_get_clientsession(self.hass),
+                    self.config_entry.data[CONF_DEVICE_MAC], token, secret,
+                )
+                await client.status()
+            except ComboApiError:
+                errors["base"] = "api_error"
+            else:
+                options.update({CONF_API_TOKEN: token, CONF_API_SECRET: secret})
+                return self.async_create_entry(title="", data=options)
+        password = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Optional(CONF_API_TOKEN): password,
+                vol.Optional(CONF_API_SECRET): password,
+                vol.Optional("remove_credentials", default=False): bool,
+            }),
             errors=errors,
         )
