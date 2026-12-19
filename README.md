@@ -347,7 +347,8 @@ MIT
 | Room selection and map room names | Private cloud map download and `clean_rooms` | 
 | Saved map display | Camera entity with room outlines and names |
 | Live position and cleaning trail | Private cloud monitor and completed cleaning reports |
-| Zones and map editing | Not implemented |
+| Zone cleaning | One rectangle via `clean_zone` |
+| Map editing | Not implemented |
 | Station operations, scheduling, quiet hours, maintenance and history | No documented Combo public API controls; private support unverified |
 
 The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The Combo uses its own private map endpoints and reads room labels from the current map archive. The public API does not document a separate resume, stop, or locate command for this model.
@@ -376,6 +377,34 @@ The monitor closes when cleaning stops or the integration unloads. This uses
 private SwitchBot cloud endpoints and requires an internet connection.
 Obstacles and map editing are not supported. The camera is unavailable if the
 current archive does not contain a supported map format.
+
+### Combo zone cleaning
+
+Use `switchbot_vacuum.clean_zone` with the Combo vacuum. Copy the `map_id`
+attribute from its Map camera. The rectangle edges are percentages of the
+full camera image, measured from the top left. For example, this selects
+the rectangle between 35% and 55% of the image width and 40% and 60% of its
+height. Choose a clear area on your own map before running it.
+
+```yaml
+action: switchbot_vacuum.clean_zone
+target:
+  entity_id: vacuum.switchbot_vacuum
+data:
+  map_id: "REPLACE_WITH_MAP_ID"
+  left: 35
+  top: 40
+  right: 55
+  bottom: 60
+  mode: sweep
+  fan_level: 1
+  times: 1
+```
+
+The integration checks the current map identity before sending the request.
+One rectangle is supported. Mop mode requires the mop attachment. The app's
+zone request was observed on a Combo. The Home Assistant command still needs
+a physical test.
 
 ### Combo room cleaning
 
