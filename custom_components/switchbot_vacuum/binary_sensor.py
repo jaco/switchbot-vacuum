@@ -11,7 +11,8 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, ERROR_CODES, NON_ERROR_STATUS_CODES, WORK_STATUS_FAULT
+from .combo_api import combo_problem_status
+from .const import DEVICE_TYPE_K10_COMBO, DOMAIN, ERROR_CODES, NON_ERROR_STATUS_CODES, WORK_STATUS_FAULT
 from .coordinator import SwitchBotS10Coordinator
 
 
@@ -22,6 +23,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up binary sensor entities."""
     coordinator: SwitchBotS10Coordinator = hass.data[DOMAIN][entry.entry_id]
+    if entry.data.get("device_type") == DEVICE_TYPE_K10_COMBO:
+        async_add_entities([SwitchBotComboProblem(coordinator)])
+        return
     async_add_entities([SwitchBotVacuumProblem(coordinator)])
 
 
@@ -57,3 +61,25 @@ class SwitchBotVacuumProblem(
             "error_code": error_code,
             "error_type": error_type,
         }
+
+class SwitchBotComboProblem(CoordinatorEntity[SwitchBotS10Coordinator], BinarySensorEntity):
+    """Report the public Combo fault state when available."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, coordinator: SwitchBotS10Coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_mac}_problem"
+        self._attr_name = "Problem"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, coordinator.device_mac)})
+
+    @property
+    def available(self) -> bool:
+        """Avoid reporting a healthy state when public status is unavailable."""
+        return super().available and self.is_on is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the documented public working status as a problem state."""
+        return combo_problem_status(self.coordinator.data.get("combo_working_status"))
+

@@ -85,3 +85,14 @@ class ComboApi:
             "commandType": "command", "command": command, "parameter": parameter,
         })
 
+def combo_problem_status(status: str | None) -> bool | None:
+    """Return the problem state for a documented Combo working status."""
+    if status == "InTrouble":
+        return True
+    if status in (
+        "StandBy", "Clearing", "Paused", "GotoChargeBase", "Charging",
+        "ChargeDone", "Dormant", "InRemoteControl", "InDustCollecting",
+    ):
+        return False
+    return None
+
