@@ -1,6 +1,6 @@
 # SwitchBot Vacuum for Home Assistant
 
-Custom [HACS](https://hacs.xyz/) integration for SwitchBot robot vacuums (S10 and compatible models) in Home Assistant.
+Custom [HACS](https://hacs.xyz/) integration for SwitchBot robot vacuums (S10, K10+ and K10+ Pro Combo) in Home Assistant.
 
 ## Why this exists
 
@@ -11,7 +11,7 @@ The official [SwitchBot Cloud integration](https://www.home-assistant.io/integra
 - **Vacuum entity** with full state reporting (cleaning, docked, paused, returning, idle)
 - **Error detection (S10)** — an error sensor with specific error types and a problem binary sensor for automations. K10+ error reporting is not implemented; see the model support table below.
 - **Room sensor entities** — one per room discovered from the vacuum's map
-- **Room-aware cleaning** — clean specific rooms by name or ID. S10 supports mode, suction, water level, passes, and order; K10+ EU supports vacuum/mop mode, suction, passes, and order. K10+ uses a disposable wipe with no water tank or pump.
+- **Room-aware cleaning** — clean specific rooms by name or ID. S10 supports mode, suction, water level, passes, and order; K10+ EU supports vacuum/mop mode, suction, passes, and order. The Combo also supports room selection using its private cloud connection. K10+ uses a disposable wipe with no water tank or pump.
 - **Automatic room discovery** — room names are downloaded from the vacuum's cloud map every 24 hours
 - **Multi-device support** — if your account has multiple SwitchBot vacuums, the config flow lets you pick which one to add
 - **Force refresh service** — manually re-download room data and device status on demand
@@ -36,7 +36,7 @@ Available features depend on the vacuum model and region.
 | Multiple vacuums on one account | Supported | Supported |
 | `force_refresh` for status and rooms | Supported | Supported |
 
-K10+ room cleaning is currently limited to the EU region. K10+ Pro room cleaning is not supported.
+K10+ room cleaning is currently limited to the EU region. K10+ Pro room cleaning is not supported. Combo support is described below.
 
 ### Tested setup
 
@@ -315,11 +315,11 @@ K10+ controls require an internet connection and use an unofficial cloud API, wh
 
 ### K10+ Pro Combo controls
 
-The Combo works independently of Home Assistant's SwitchBot Cloud integration. Status uses this integration's SwitchBot account connection. To enable controls, open **Settings → Devices & services → SwitchBot Vacuum → Configure** and enter the SwitchBot developer API token and secret from the SwitchBot app. The integration validates them against the selected Combo. Removing the credentials disables controls while leaving status available.
+The Combo works independently of Home Assistant's SwitchBot Cloud integration. Status, map discovery, room cleaning, pause and return to base use this integration's SwitchBot account connection. For public API controls, open **Settings → Devices & services → SwitchBot Vacuum → Configure** and enter the SwitchBot developer API token and secret from the SwitchBot app. The integration validates them against the selected Combo. Removing the credentials disables public API controls while leaving the private account connection available.
 
-The standard vacuum actions start a sweep at fan level 1 for one pass, pause, return to base and change suction. The fan-speed action also sets the pass count to one. Use `switchbot_vacuum.set_combo_parameters` to change fan level and passes without starting a clean. Public status also exposes the reported task type and online status as vacuum attributes. Use `switchbot_vacuum.clean_combo` for an explicit `mode` (sweep or mop), `fan_level` (1–4) and `times`. Use `switchbot_vacuum.set_combo_volume` for volume (0–100).
+With developer credentials configured, the standard vacuum actions also start a sweep at fan level 1 for one pass and change suction. Pause and return to base use the private account connection. The fan-speed action also sets the pass count to one. Use `switchbot_vacuum.set_combo_parameters` to change fan level and passes without starting a clean. Public status also exposes the reported task type and online status as vacuum attributes. Use `switchbot_vacuum.clean_combo` for an explicit `mode` (sweep or mop), `fan_level` (1–4) and `times`. Use `switchbot_vacuum.set_combo_volume` for volume (0–100).
 
-Fit the appropriate cleaning attachment before starting. Combo room cleaning is not implemented. These commands use the [SwitchBot public API](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/robot-vacuum/k10-pro-combo.md) and require internet access. They have not yet been verified on physical Combo hardware.
+Fit the appropriate cleaning attachment before starting. The developer-credential controls use the [SwitchBot public API](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/robot-vacuum/k10-pro-combo.md). All Combo controls require internet access. Public API commands and the Home Assistant command path still need physical verification.
 
 ## Technical notes
 
@@ -344,12 +344,31 @@ MIT
 | Speaker volume | `set_combo_volume` via public API |
 | Battery, working status, task type, online status | Status polling, with public credentials for public status |
 | Problem binary sensor | Public `InTrouble` status, unavailable when public status is unknown |
-| Room selection, maps, zones, map editing | No documented Combo public API; private support unverified |
+| Room selection and map room names | Private cloud map download and `clean_rooms` | 
+| Map display, zones and map editing | Not implemented |
 | Station operations, scheduling, quiet hours, maintenance and history | No documented Combo public API controls; private support unverified |
 
-The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The existing K10+ room implementation uses a separate vendor service and has not been verified for the Combo. The public API does not document a separate resume, stop, or locate command for this model.
+The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The Combo uses its own private map endpoints and reads room labels from the current map archive. Map graphics and editing are not exposed. The public API does not document a separate resume, stop, or locate command for this model.
+
+### Combo room cleaning
+
+The current map is downloaded in memory and room names are discovered automatically. Five room labels were verified on a K10+ Pro Combo. Room sensors and the vacuum's `rooms` attribute expose the IDs and names. Refresh with `switchbot_vacuum.force_refresh` after changing the map in the app. No developer token or separate Home Assistant SwitchBot Cloud integration is needed for room cleaning.
+
+```yaml
+action: switchbot_vacuum.clean_rooms
+target:
+  entity_id: vacuum.switchbot_vacuum
+data:
+  rooms:
+    - Bedroom
+  mode: sweep
+  fan_level: 4
+  times: 2
+  force_order: true
+```
+
+Replace the entity ID and room name with those shown in your installation. Combo requests support sweep or mop, fan levels 1–4 and one or two passes. The request uses low water level internally and does not accept a water override. Fit the mop attachment before requesting mop. The app's room-cleaning request and pause were observed on hardware. The Home Assistant command path, multi-room ordering and mop mode remain to be verified. Return-to-base uses the command ID from the S10 implementation and still needs a Combo payload check. The private API may change without notice.
 
 ### SwitchBot manual scenes
 
 The SwitchBot app supports Combo automation and scene actions. Create a manual scene in the app, then use `switchbot_vacuum.list_combo_scenes` to retrieve its ID and `switchbot_vacuum.run_combo_scene` with `scene_id` to run it. These actions use the configured public API credentials. Running a scene executes **every action** in that scene, including actions for other devices. Available scene actions depend on the SwitchBot app and account. This does not expose map data or allow arbitrary room IDs to be sent.
-
