@@ -83,6 +83,14 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             await api.ComboApi(session, "AABBCCDDEEFF", "token", "secret").command("dock")
         self.assertEqual(len(session.calls), 1)
 
+    async def test_malformed_responses_are_reported(self):
+        for body in (None, [], {"statusCode": 100, "body": ["invalid"]}):
+            session = Session([Response(body)])
+            client = api.ComboApi(session, "AABBCCDDEEFF", "token", "secret")
+            with self.assertRaises(api.ComboApiError):
+                await client.command("dock")
+            self.assertEqual(len(session.calls), 1)
+
     async def test_http_error_does_not_expose_credentials(self):
         session = Session([Response({}, status=401)])
         with self.assertRaises(api.ComboApiError) as error:
@@ -93,3 +101,4 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
