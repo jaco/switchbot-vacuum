@@ -21,9 +21,10 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
-from .combo_map import render_combo_map
+from .combo_map import rectangle_to_world, render_combo_map
 from .combo_private import (
     combo_error_codes, current_map_resource, download_combo_map, download_combo_report,
+    zone_clean_parameters,
 )
 from .combo_routes import latest_combo_report, valid_poses
 from .k10_api import CLEAN_MODES, WONDER, K10Api, K10ProtocolError, room_names
@@ -348,6 +349,29 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         if not isinstance(result, dict) or result.get("resultCode") != 100:
             raise HomeAssistantError("Combo command was not confirmed; check robot state before retrying")
         await self.async_request_refresh()
+
+    async def async_clean_combo_zone(
+        self, map_id: str, left: float, top: float, right: float, bottom: float,
+        mode: str, fan_level: int, times: int,
+    ) -> None:
+        """Clean one rectangle on the selected, still-current Combo map."""
+        if not self._is_k10_combo() or not self._combo_frame or not self._combo_map_id:
+            raise HomeAssistantError("The Combo map is unavailable")
+        if map_id != self._combo_map_id:
+            raise HomeAssistantError("The selected map has changed. Refresh the map first")
+        try:
+            polygon = rectangle_to_world(self._combo_frame, left, top, right, bottom)
+            params = zone_clean_parameters(polygon, mode, fan_level, times)
+            await self._ensure_token()
+            shadow = await self.async_get_properties([1055])
+            info = shadow.get(1055)
+            if isinstance(info, str):
+                info = json.loads(info)
+            if not isinstance(info, dict) or info.get("mapID") != map_id:
+                raise HomeAssistantError("The robot's current map has changed. Refresh the map first")
+        except (ValueError, KeyError, TypeError, aiohttp.ClientError, TimeoutError, UpdateFailed) as exc:
+            raise HomeAssistantError(f"Cannot prepare Combo zone ({type(exc).__name__})") from None
+        await self.async_combo_private_command(1001, params)
 
     async def async_send_action(
         self, identifier: str, input_data: dict[str, Any] | None = None

@@ -65,6 +65,39 @@ def prepare_combo_frame(data: bytes) -> tuple[bytes, str | None]:
     return frame.getvalue(), identity if isinstance(identity, str) else None
 
 
+def rectangle_to_world(
+    frame: bytes, left: float, top: float, right: float, bottom: float
+) -> list[list[float]]:
+    """Convert percentages of the displayed image to four map coordinates."""
+    values = (left, top, right, bottom)
+    if (not all(type(v) in (int, float) and math.isfinite(v) and 0 <= v <= 100
+                for v in values) or left >= right or top >= bottom):
+        raise ValueError("Choose a non-empty rectangle within the map")
+    with zipfile.ZipFile(io.BytesIO(frame)) as archive:
+        pgm = _read_member(archive, "refined/map.pgm", 1_100_000)
+        meta = json.loads(_read_member(archive, "refined/map.json", 4096))
+    header = re.match(rb"P5\s+(?:#[^\r\n]*[\r\n]+\s*)*(\d+)\s+(\d+)\s+(\d+)\s", pgm)
+    if not header:
+        raise ValueError("Unsupported map image")
+    width, height, maximum = map(int, header.groups())
+    origin, resolution = meta.get("origin"), meta.get("resolution")
+    if (not 1 < width <= 2048 or not 1 < height <= 2048 or maximum != 255
+            or len(pgm) - header.end() != width * height
+            or not isinstance(origin, list) or len(origin) != 3
+            or not all(type(v) in (int, float) and math.isfinite(v) for v in origin)
+            or type(resolution) not in (int, float) or not math.isfinite(resolution)
+            or resolution <= 0):
+        raise ValueError("Invalid map coordinates")
+    c, s = math.cos(origin[2]), math.sin(origin[2])
+
+    def world(x_pct: float, y_pct: float) -> list[float]:
+        x = x_pct / 100 * (width - 1) * resolution
+        y = (1 - y_pct / 100) * (height - 1) * resolution
+        return [origin[0] + c * x - s * y, origin[1] + s * x + c * y]
+
+    return [world(left, top), world(right, top), world(right, bottom), world(left, bottom)]
+
+
 def render_combo_map(data: bytes, track: list | None = None, pose: list | None = None) -> bytes:
     """Render the saved map, optional recorded track and last reported pose."""
     if len(data) > 40_000_000:

@@ -125,6 +125,18 @@ async def async_setup_entry(
         },
         "async_clean_rooms",
     )
+    platform.async_register_entity_service(
+        "clean_zone",
+        {
+            vol.Required("map_id"): str,
+            **{vol.Required(key): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+               for key in ("left", "top", "right", "bottom")},
+            vol.Optional("mode", default="sweep"): vol.In(["sweep", "mop"]),
+            vol.Optional("fan_level", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=4)),
+            vol.Optional("times", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=2)),
+        },
+        "async_clean_zone",
+    )
 
     platform.async_register_entity_service(
         "clean_combo",
@@ -435,6 +447,17 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
             func_id = params.get("function_id", CMD_CLEAN)
             cmd_params = params.get("params", {})
             await self.coordinator.async_send_command(func_id, cmd_params)
+
+    async def async_clean_zone(
+        self, map_id: str, left: float, top: float, right: float, bottom: float,
+        mode: str = "sweep", fan_level: int = 1, times: int = 1,
+    ) -> None:
+        """Clean one rectangle expressed as percentages of the map image."""
+        if not self._is_combo:
+            raise HomeAssistantError("Zone cleaning is available for the Combo only")
+        await self.coordinator.async_clean_combo_zone(
+            map_id, left, top, right, bottom, mode, fan_level, times
+        )
 
     async def async_clean_rooms(
         self,

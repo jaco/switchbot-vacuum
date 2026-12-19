@@ -1,3 +1,82 @@
+clean_zone:
+  name: "Clean Combo zone"
+  description: "Clean one rectangle on the current Combo map. Coordinates are percentages of the full map image from its top left."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      description: "Copy map_id from the Combo Map camera attributes."
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    top:
+      name: "Top"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    right:
+      name: "Right"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    bottom:
+      name: "Bottom"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    mode:
+      name: "Cleaning mode"
+      default: sweep
+      selector:
+        select:
+          options:
+            - sweep
+            - mop
+    fan_level:
+      name: "Fan level"
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 4
+          step: 1
+    times:
+      name: "Passes"
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 2
+          step: 1
+
 clean_rooms:
   name: "Clean Rooms"
   description: "Clean selected rooms. Combo and K10+ EU support vacuum/mop, suction, passes and order. Water overrides are S10 only."

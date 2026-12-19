@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 import zipfile
 from typing import Any
@@ -158,5 +159,31 @@ def room_clean_parameters(
             "mode": settings,
             "rooms": [{"room_id": room, "mode": dict(settings)} for room in dict.fromkeys(rooms)],
         },
+    }
+
+
+def zone_clean_parameters(
+    polygon: list[list[float]], mode: str, fan_level: int, times: int
+) -> dict[str, Any]:
+    """Build the Combo's single-zone request using map coordinates."""
+    if (not isinstance(polygon, list) or len(polygon) != 4
+            or any(not isinstance(p, list) or len(p) != 2
+                   or not all(type(v) in (int, float) and math.isfinite(v)
+                              and abs(v) <= 1_000_000 for v in p) for p in polygon)):
+        raise ValueError("Choose four valid zone corners")
+    # Require a convex, non-degenerate polygon in perimeter order.
+    crosses = []
+    for i in range(4):
+        a, b, c = polygon[i], polygon[(i + 1) % 4], polygon[(i + 2) % 4]
+        crosses.append((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]))
+    if not (all(v > 1e-9 for v in crosses) or all(v < -1e-9 for v in crosses)):
+        raise ValueError("Zone corners must form a rectangle")
+    if mode not in ("sweep", "mop") or type(fan_level) is not int or fan_level not in (1, 2, 3, 4) or type(times) is not int or times not in (1, 2):
+        raise ValueError("Choose sweep or mop, fan level 1-4 and one or two passes")
+    settings = {"fan_level": fan_level, "times": times, "type": mode, "water_level": 1}
+    return {
+        "0": "clean_areas",
+        "1": {"force_order": False, "mode": settings,
+              "areas": [{"polygon": polygon, "mode": dict(settings)}]},
     }
 

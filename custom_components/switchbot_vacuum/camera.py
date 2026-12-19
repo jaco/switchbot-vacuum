@@ -41,6 +41,7 @@ class SwitchBotComboMap(CoordinatorEntity[SwitchBotS10Coordinator], Camera):
     def extra_state_attributes(self) -> dict:
         """Describe the displayed route without exposing coordinates."""
         return {
+            "map_id": self.coordinator._combo_map_id,
             "route": self.coordinator.combo_map_route,
             "robot_position_available": self.coordinator._combo_pose is not None,
         }
