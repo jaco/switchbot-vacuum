@@ -349,3 +349,7 @@ MIT
 
 The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The existing K10+ room implementation uses a separate vendor service and has not been verified for the Combo. The public API does not document a separate resume, stop, or locate command for this model.
 
+### SwitchBot manual scenes
+
+The SwitchBot app supports Combo automation and scene actions. Create a manual scene in the app, then use `switchbot_vacuum.list_combo_scenes` to retrieve its ID and `switchbot_vacuum.run_combo_scene` with `scene_id` to run it. These actions use the configured public API credentials. Running a scene executes **every action** in that scene, including actions for other devices. Available scene actions depend on the SwitchBot app and account. This does not expose map data or allow arbitrary room IDs to be sent.
+
