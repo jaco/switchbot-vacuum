@@ -1,6 +1,6 @@
 clean_rooms:
   name: "Clean Rooms"
-  description: "Clean selected rooms. K10+ EU supports vacuum/mop, suction, passes and order; water overrides are S10 only."
+  description: "Clean selected rooms. Combo and K10+ EU support vacuum/mop, suction, passes and order. Water overrides are S10 only."
   target:
     entity:
       domain: vacuum
@@ -8,14 +8,14 @@ clean_rooms:
   fields:
     rooms:
       name: "Rooms"
-      description: "Room names or IDs from the selected vacuum (S10: ROOM_001; K10+: numeric or room1)."
+      description: "Room names or IDs from the selected vacuum (S10 or Combo: ROOM_001; K10+: numeric or room1)."
       required: true
       example: '["ROOM_013", "ROOM_008"]'
       selector:
         object:
     mode:
       name: "Clean Mode"
-      description: "S10: sweep, mop or sweep_mop (default). K10+: sweep or mop; omitted keeps current mode."
+      description: "S10: sweep, mop or sweep_mop (default). Combo or K10+: sweep or mop. Combo defaults to sweep."
       selector:
         select:
           options:
@@ -24,7 +24,7 @@ clean_rooms:
             - "sweep_mop"
     fan_level:
       name: "Fan Level"
-      description: "1=quiet, 2=standard, 3=strong, 4=max. S10 default: 1; K10+ omitted: keep each room setting."
+      description: "1=quiet, 2=standard, 3=strong, 4=max. S10 and Combo default: 1. K10+ omitted keeps each room setting."
       selector:
         number:
           min: 1
@@ -32,7 +32,7 @@ clean_rooms:
           step: 1
     water_level:
       name: "Water Level"
-      description: "S10 only: 1=low (default), 2=medium, 3=high. Leave omitted for K10+."
+      description: "S10 only: 1=low (default), 2=medium, 3=high. Leave omitted for Combo and K10+."
       selector:
         number:
           min: 1
@@ -159,4 +159,3 @@ run_combo_scene:
       required: true
       selector:
         text:
-

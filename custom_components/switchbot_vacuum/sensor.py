@@ -79,16 +79,11 @@ async def async_setup_entry(
     coordinator: SwitchBotS10Coordinator = hass.data[DOMAIN][entry.entry_id]
     device_type = entry.data.get("device_type", "")
 
-    if device_type == DEVICE_TYPE_K10_COMBO:
-        async_add_entities([SwitchBotVacuumBattery(coordinator)])
-        return
+    entities: list[SensorEntity] = [SwitchBotVacuumBattery(coordinator)]
+    if device_type != DEVICE_TYPE_K10_COMBO:
+        entities.append(SwitchBotVacuumError(coordinator))
 
-    entities: list[SensorEntity] = [
-        SwitchBotVacuumBattery(coordinator),
-        SwitchBotVacuumError(coordinator),
-    ]
-
-    if device_type not in (DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO):
+    if device_type not in (DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO, DEVICE_TYPE_K10_COMBO):
         entities.extend(
             SwitchBotCleanSummarySensor(coordinator, desc)
             for desc in CLEAN_SUMMARY_SENSORS
@@ -158,6 +153,11 @@ class SwitchBotRoomSensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEnti
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.device_mac)},
         )
+
+    @property
+    def available(self) -> bool:
+        """Mark a removed room unavailable."""
+        return super().available and self._room_id in self.coordinator.data.get("rooms", {})
 
     @property
     def native_value(self) -> str:
@@ -246,4 +246,5 @@ def _resolve_error(error_code: int) -> str:
         error_code,
     )
     return f"error_{error_code}"
+
 

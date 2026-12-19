@@ -46,6 +46,7 @@ from .const import (
     K10_WORK_STATUS_STANDBY,
 )
 from .combo_api import ComboApiError
+from .combo_private import room_clean_parameters
 from .coordinator import SwitchBotS10Coordinator
 from .k10_api import K10ProtocolError
 
@@ -185,11 +186,11 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         self._is_k10_pro = device_type == DEVICE_TYPE_K10PRO
         self._is_combo = device_type == DEVICE_TYPE_K10_COMBO
         if self._is_combo:
-            self._attr_supported_features = VacuumEntityFeature.STATE | (
-                VacuumEntityFeature.START | VacuumEntityFeature.PAUSE
-                | VacuumEntityFeature.RETURN_HOME | VacuumEntityFeature.FAN_SPEED
-                if coordinator.combo_controls_configured else VacuumEntityFeature(0)
+            self._attr_supported_features = (
+                VacuumEntityFeature.STATE | VacuumEntityFeature.PAUSE | VacuumEntityFeature.RETURN_HOME
             )
+            if coordinator.combo_controls_configured:
+                self._attr_supported_features |= VacuumEntityFeature.START | VacuumEntityFeature.FAN_SPEED
             self._attr_fan_speed_list = K10_FAN_SPEED_LIST
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.device_mac)},
@@ -366,7 +367,7 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     async def async_pause(self) -> None:
         """Pause cleaning."""
         if self._is_combo:
-            await self._async_combo_command("pause")
+            await self.coordinator.async_combo_private_command(1009, {"0": "pause"})
             return
         if self._is_k10 or self._is_k10_pro:
             await self.coordinator.async_send_action("PauseRobot")
@@ -378,7 +379,7 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     async def async_return_to_base(self, **kwargs: Any) -> None:
         """Return to charging base."""
         if self._is_combo:
-            await self._async_combo_command("dock")
+            await self.coordinator.async_combo_private_command(1022, {})
             return
         if self._is_k10 or self._is_k10_pro:
             await self.coordinator.async_send_action("ReturnChargeBase")
@@ -441,7 +442,25 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     ) -> None:
         """Clean specific rooms. Accepts room IDs or names."""
         if self._is_combo:
-            raise HomeAssistantError("Combo room cleaning is not yet supported")
+            if water_level is not None or mode not in (None, "sweep", "mop"):
+                raise HomeAssistantError("Combo supports sweep or mop without a water-level override")
+            room_map = self.coordinator.rooms
+            resolved: list[str] = []
+            for room in rooms:
+                matches = [
+                    room_id for room_id, name in room_map.items()
+                    if room == room_id or room.casefold() == name.casefold()
+                ]
+                if len(matches) != 1:
+                    raise HomeAssistantError(f"Room is unknown or ambiguous: {room}")
+                if matches[0] not in resolved:
+                    resolved.append(matches[0])
+            try:
+                params = room_clean_parameters(resolved, mode or "sweep", fan_level or 1, times, force_order)
+            except ValueError as exc:
+                raise HomeAssistantError(str(exc)) from None
+            await self.coordinator.async_combo_private_command(CMD_CLEAN, params)
+            return
         if self._is_k10:
             if water_level is not None or mode not in (None, "sweep", "mop"):
                 raise HomeAssistantError(
@@ -506,5 +525,6 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         self._optimistic_update(K10_WORK_STATUS_CLEANING)
         # The immediate cloud read can still report the pre-start docked state.
         # Let the existing periodic coordinator poll observe the published status.
+
 
 

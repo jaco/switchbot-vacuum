@@ -1,9 +1,11 @@
 """Data update coordinator for SwitchBot Vacuum."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
+import re
 import time
 import uuid
 import zipfile
@@ -18,6 +20,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
+from .combo_private import combo_room_labels, current_map_resource
 from .k10_api import CLEAN_MODES, WONDER, K10Api, K10ProtocolError, room_names
 
 from .const import (
@@ -99,6 +102,8 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._k10_group_id: str | None = None
         self._combo_status: dict[str, Any] = {}
         self._combo_status_time: float = float('-inf')
+        self._combo_room_refresh_running = False
+        self._combo_room_lock = asyncio.Lock()
 
         super().__init__(
             hass,
@@ -309,6 +314,21 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._combo_status_time = float("-inf")
         await self.async_request_refresh()
 
+    async def async_combo_private_command(self, function_id: int, params: dict[str, Any]) -> None:
+        """Send a captured Combo command once using the account connection."""
+        if not self._is_k10_combo():
+            raise HomeAssistantError("This action is only available for the Combo")
+        try:
+            await self._ensure_token()
+            result = await self.async_send_command(function_id, params)
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+            raise HomeAssistantError(
+                f"Combo command failed ({type(exc).__name__}); check robot state before retrying"
+            ) from None
+        if not isinstance(result, dict) or result.get("resultCode") != 100:
+            raise HomeAssistantError("Combo command was not confirmed; check robot state before retrying")
+        await self.async_request_refresh()
+
     async def async_send_action(
         self, identifier: str, input_data: dict[str, Any] | None = None
     ) -> dict[str, Any]:
@@ -472,9 +492,64 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 rooms[room_id] = name
         return rooms
 
+    async def async_refresh_combo_rooms(self) -> None:
+        """Download the current Combo map and read its room labels."""
+        async with self._combo_room_lock:
+            try:
+                await self._ensure_token()
+                session = async_get_clientsession(self.hass)
+                base = (self.wonderlab_endpoint or "").rstrip("/")
+                if not base:
+                    raise ValueError("Missing region endpoint")
+                async with session.post(
+                    f"{base}/sweeper/v1/map/listMapv2", headers=self._headers(),
+                    json={"deviceID": self.device_mac}, timeout=aiohttp.ClientTimeout(total=API_TIMEOUT),
+                ) as response:
+                    response.raise_for_status()
+                    maps = await response.json()
+                if maps.get("resultCode") != 100:
+                    raise ValueError("Map list rejected")
+                location = current_map_resource(maps.get("data") or {})
+                if location is None:
+                    self._rooms = {}
+                    self._last_room_refresh = time.time()
+                    return
+                bucket, resource = location
+                async with session.post(
+                    f"{base}/sweeper/v1/task/getPolicy", headers=self._headers(),
+                    json={"deviceID": self.device_mac}, timeout=aiohttp.ClientTimeout(total=API_TIMEOUT),
+                ) as response:
+                    response.raise_for_status()
+                    policy = await response.json()
+                if policy.get("resultCode") != 100:
+                    raise ValueError("Storage policy rejected")
+                creds = policy["data"]
+                region = creds.get("awsRegion") or S3_REGION
+                if not isinstance(region, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-\d+", region):
+                    raise ValueError("Invalid storage region")
+                import aiobotocore.session
+                s3_session = aiobotocore.session.get_session()
+                async with s3_session.create_client(
+                    "s3", region_name=region, aws_access_key_id=creds["AccessKeyId"],
+                    aws_secret_access_key=creds["SecretAccessKey"], aws_session_token=creds["SessionToken"],
+                ) as s3:
+                    result = await s3.get_object(Bucket=bucket, Key=resource)
+                    body = result["Body"]
+                    try:
+                        archive = await body.read(40_000_001)
+                    finally:
+                        body.close()
+                self._rooms = combo_room_labels(archive)
+                self._last_room_refresh = time.time()
+            except Exception as exc:
+                # Signed storage URLs and credentials must never appear in logs.
+                self._last_room_refresh = time.time() - 86400 + 300
+                _LOGGER.warning("Combo map refresh failed (%s)", type(exc).__name__)
+
     async def async_refresh_rooms(self) -> None:
         """Refresh rooms — branches per device type."""
         if self._is_k10_combo():
+            await self.async_refresh_combo_rooms()
             return
         if self._is_k10() or self._is_k10_pro():
             await self.async_refresh_k10_rooms()
@@ -553,10 +628,13 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         """Refresh rooms in the background so it doesn't block coordinator updates."""
         try:
             await self.async_refresh_rooms()
-            if self._rooms:
+            if self.data is not None and (self._rooms or self._is_k10_combo()):
                 self.async_set_updated_data(self.data | {"rooms": self._rooms})
         except Exception:
             _LOGGER.debug("Background room refresh failed", exc_info=True)
+        finally:
+            if self._is_k10_combo():
+                self._combo_room_refresh_running = False
 
     @property
     def rooms(self) -> dict[str, str]:
@@ -609,6 +687,9 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
     async def _async_update_data_combo(self) -> dict[str, Any]:
         """Read the Combo's nested status without assuming a command protocol."""
         response = await self.async_get_k10_status()
+        if time.time() - self._last_room_refresh > 86400 and not self._combo_room_refresh_running:
+            self._combo_room_refresh_running = True
+            self.hass.async_create_task(self._background_room_refresh())
         status = response.get("status")
         if isinstance(status, str):
             try:
@@ -646,7 +727,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             ) else None,
             "clean_mode": {},
             "clean_summary": {},
-            "rooms": {},
+            "rooms": self._rooms,
             "firmware": "",
         }
 
@@ -704,4 +785,5 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "firmware": props.get(PROP_FIRMWARE, ""),
             "rooms": self._rooms,
         }
+
 

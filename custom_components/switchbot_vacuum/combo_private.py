@@ -1,0 +1,81 @@
+"""Parameters for the Combo's private room-cleaning command."""
+from __future__ import annotations
+
+import io
+import json
+import re
+import zipfile
+from typing import Any
+
+
+def current_map_resource(data: dict[str, Any]) -> tuple[str, str] | None:
+    """Return the bucket and resource for the current map."""
+    maps = data.get("mapList") or []
+    if not isinstance(maps, list):
+        raise ValueError("Invalid map list")
+    if not maps:
+        return None
+    current = [
+        item for item in maps if isinstance(item, dict)
+        and item.get("isCurrent") in (True, 1, "1", "true")
+    ]
+    if not current and len(maps) == 1 and isinstance(maps[0], dict):
+        current = maps
+    if len(current) != 1:
+        raise ValueError("Cannot identify the current map")
+    bucket = data.get("bucket")
+    resource = (current[0].get("data") or {}).get("resource")
+    if (
+        not isinstance(bucket, str)
+        or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket)
+        or ".." in bucket
+        or not isinstance(resource, str)
+        or not resource
+        or "://" in resource
+        or ".." in resource.split("/")
+    ):
+        raise ValueError("Invalid map resource")
+    return bucket, resource
+
+
+def combo_room_labels(archive_bytes: bytes) -> dict[str, str]:
+    """Read room names from a map archive without extracting files."""
+    if len(archive_bytes) > 40_000_000:
+        raise ValueError("Map exceeds size limit")
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+        if "labels.json" not in archive.namelist():
+            raise ValueError("Map has no room labels")
+        if archive.getinfo("labels.json").file_size > 2_000_000:
+            raise ValueError("Map labels exceed size limit")
+        labels = json.loads(archive.read("labels.json"))
+    entries = labels.get("data", [])
+    if not isinstance(entries, list):
+        raise ValueError("Invalid room labels")
+    rooms: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        room_id, name = entry.get("id"), entry.get("name")
+        if isinstance(room_id, str) and re.fullmatch(r"ROOM_[A-Za-z0-9_]{1,48}", room_id):
+            rooms[room_id] = name if isinstance(name, str) and name else room_id
+    return rooms
+
+
+def room_clean_parameters(
+    rooms: list[str], mode: str, fan_level: int, times: int, force_order: bool
+) -> dict[str, Any]:
+    """Build the same room request structure used by the SwitchBot app."""
+    if not rooms or any(not isinstance(room, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", room) for room in rooms):
+        raise ValueError("Select at least one valid room")
+    if mode not in ("sweep", "mop") or fan_level not in (1, 2, 3, 4) or times not in (1, 2):
+        raise ValueError("Choose sweep or mop, fan level 1–4 and one or two passes")
+    settings = {"fan_level": fan_level, "times": times, "type": mode, "water_level": 1}
+    return {
+        "0": "clean_rooms",
+        "1": {
+            "force_order": force_order,
+            "mode": settings,
+            "rooms": [{"room_id": room, "mode": dict(settings)} for room in dict.fromkeys(rooms)],
+        },
+    }
+
