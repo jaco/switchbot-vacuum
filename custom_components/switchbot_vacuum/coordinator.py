@@ -30,6 +30,7 @@ from .const import (
     CONF_USERNAME,
     DEVICE_TYPE_K10,
     DEVICE_TYPE_K10PRO,
+    DEVICE_TYPE_K10_COMBO,
     SUPPORTED_DEVICE_TYPES,
     DOMAIN,
     K10_WORK_STATUS_STANDBY,
@@ -111,6 +112,10 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
     def _is_k10_pro(self) -> bool:
         """Return True if device is K10+."""
         return self.entry.data.get("device_type") == DEVICE_TYPE_K10PRO
+
+    def _is_k10_combo(self) -> bool:
+        """Return whether this is the read-only Combo model."""
+        return self.entry.data.get("device_type") == DEVICE_TYPE_K10_COMBO
 
     def _headers(self, auth: str | None = None) -> dict[str, str]:
         """Build common request headers."""
@@ -432,6 +437,8 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
 
     async def async_refresh_rooms(self) -> None:
         """Refresh rooms — branches per device type."""
+        if self._is_k10_combo():
+            return
         if self._is_k10() or self._is_k10_pro():
             await self.async_refresh_k10_rooms()
             return
@@ -562,6 +569,34 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "rooms": self._rooms,
         }
 
+    async def _async_update_data_combo(self) -> dict[str, Any]:
+        """Read the Combo's nested status without assuming a command protocol."""
+        response = await self.async_get_k10_status()
+        status = response.get("status")
+        if isinstance(status, str):
+            try:
+                status = json.loads(status)
+            except ValueError as exc:
+                raise UpdateFailed("Invalid Combo status") from exc
+        if not isinstance(status, dict):
+            raise UpdateFailed("Missing Combo status")
+        battery = status.get("BatteryLevel")
+        try:
+            battery = int(battery) if battery is not None else None
+        except (TypeError, ValueError):
+            battery = None
+        if battery is not None and not 0 <= battery <= 100:
+            battery = None
+        return {
+            "online": status.get("online_status") == "online",
+            "battery": battery,
+            "work_status": status.get("workStatus"),
+            "clean_mode": {},
+            "clean_summary": {},
+            "rooms": {},
+            "firmware": "",
+        }
+
     async def _async_update_data_k10_pro(self) -> dict[str, Any]:
         """Fetch real-time status data from K10+ Pro via getstatus."""
 
@@ -593,6 +628,8 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         if not self.device_mac:
             self.device_mac = self.entry.data.get(CONF_DEVICE_MAC)
 
+        if self._is_k10_combo():
+            return await self._async_update_data_combo()
         if self._is_k10():
             return await self._async_update_data_k10()
 
