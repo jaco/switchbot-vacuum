@@ -40,5 +40,24 @@
     "abort": {
       "unique_id_mismatch": "The authenticated device does not match the existing vacuum."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "K10+ Pro Combo controls",
+        "description": "Enter the SwitchBot developer API token and secret to enable direct cloud commands. Both values are required. Select remove credentials to disable controls.",
+        "data": {
+          "combo_api_token": "API token",
+          "combo_api_secret": "API secret",
+          "remove_credentials": "Remove saved API credentials"
+        }
+      }
+    },
+    "error": {
+      "api_error": "Could not validate the API credentials or Combo device. Check the values and try again."
+    },
+    "abort": {
+      "not_combo": "These options are only available for the K10+ Pro Combo."
+    }
   }
 }
