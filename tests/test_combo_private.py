@@ -16,6 +16,14 @@ spec.loader.exec_module(module)
 
 
 class RoomParametersTest(unittest.TestCase):
+    def test_combo_errors(self):
+        self.assertEqual(module.combo_error_codes([2009, 0, 2009, 9999]), [2009, 9999])
+        self.assertEqual(module.combo_error_codes([]), [])
+        self.assertIsNone(module.combo_error_codes(None))
+        self.assertIsNone(module.combo_error_codes([True]))
+        self.assertEqual(module.combo_error_type(2009), "stuck")
+        self.assertEqual(module.combo_error_type(9999), "error_9999")
+
     def test_download_closes_resources(self):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as zf:
