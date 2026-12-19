@@ -86,6 +86,18 @@ class RoomParametersTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 module.room_clean_parameters(rooms, mode, fan, times, True)
 
+    def test_zone(self):
+        polygon = [[0, 2], [3, 2], [3, 0], [0, 0]]
+        result = module.zone_clean_parameters(polygon, "sweep", 4, 2)
+        self.assertEqual(result["0"], "clean_areas")
+        self.assertEqual(result["1"]["areas"][0]["polygon"], polygon)
+        self.assertEqual(result["1"]["areas"][0]["mode"]["fan_level"], 4)
+        self.assertFalse(result["1"]["force_order"])
+        for bad in ([], [[0, 0]] * 4, [[0, 0], [2, 2], [2, 0], [0, 2]],
+                    [[0, 0], [1, 0], [1, float("inf")], [0, 1]]):
+            with self.assertRaises(ValueError):
+                module.zone_clean_parameters(bad, "sweep", 1, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -41,6 +41,22 @@ class ComboMapTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.render_combo_map(synthetic_map(origin=[0, 0]))
 
+    def test_rectangle_to_world(self):
+        points = module.rectangle_to_world(synthetic_map(), 0, 0, 100, 100)
+        self.assertEqual(points, [[0, 15], [19, 15], [19, 0], [0, 0]])
+        import math
+        rotated = module.rectangle_to_world(synthetic_map(origin=[10, 20, math.pi / 2]), 0, 0, 100, 100)
+        self.assertAlmostEqual(rotated[0][0], -5)
+        self.assertAlmostEqual(rotated[0][1], 20)
+        self.assertAlmostEqual(rotated[2][0], 10)
+        self.assertAlmostEqual(rotated[2][1], 39)
+
+    def test_invalid_rectangle(self):
+        for bounds in ((0, 0, 0, 10), (20, 10, 10, 20), (-1, 0, 10, 10),
+                       (0, 0, 101, 10), (0, float("nan"), 10, 10)):
+            with self.assertRaises(ValueError):
+                module.rectangle_to_world(synthetic_map(), *bounds)
+
 
 if __name__ == "__main__":
     unittest.main()
