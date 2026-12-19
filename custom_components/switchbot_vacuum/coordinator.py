@@ -20,7 +20,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
-from .combo_private import current_map_resource, download_combo_rooms
+from .combo_private import combo_error_codes, current_map_resource, download_combo_rooms
 from .k10_api import CLEAN_MODES, WONDER, K10Api, K10ProtocolError, room_names
 
 from .const import (
@@ -703,10 +703,12 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 _LOGGER.debug("Combo public status unavailable: %s", exc)
             self._combo_status_time = time.monotonic()
         public_status = self._combo_status
+        errors = combo_error_codes(status.get("errorList"))
         return {
             "online": status.get("online_status") == "online",
             "battery": battery,
             "work_status": status.get("workStatus"),
+            "combo_error_codes": errors,
             "combo_working_status": public_status.get("workingStatus"),
             "combo_task_type": public_status.get("taskType") if public_status.get("taskType") in (
                 "standBy", "explore", "cleanAll", "cleanArea", "cleanRoom",

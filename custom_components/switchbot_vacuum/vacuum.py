@@ -212,6 +212,8 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         """Return current activity."""
         status = self.coordinator.data.get("work_status", 0)
         if self._is_combo:
+            if self.coordinator.data.get("combo_error_codes"):
+                return VacuumActivity.ERROR
             public_status = self.coordinator.data.get("combo_working_status")
             if public_status:
                 return {

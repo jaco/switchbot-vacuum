@@ -12,6 +12,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .combo_api import combo_problem_status
+from .combo_private import combo_error_type
 from .const import DEVICE_TYPE_K10_COMBO, DOMAIN, ERROR_CODES, NON_ERROR_STATUS_CODES, WORK_STATUS_FAULT
 from .coordinator import SwitchBotS10Coordinator
 
@@ -63,7 +64,7 @@ class SwitchBotVacuumProblem(
         }
 
 class SwitchBotComboProblem(CoordinatorEntity[SwitchBotS10Coordinator], BinarySensorEntity):
-    """Report the public Combo fault state when available."""
+    """Report the Combo's active errors."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
@@ -75,11 +76,23 @@ class SwitchBotComboProblem(CoordinatorEntity[SwitchBotS10Coordinator], BinarySe
 
     @property
     def available(self) -> bool:
-        """Avoid reporting a healthy state when public status is unavailable."""
+        """Avoid reporting a healthy state when status is unavailable."""
         return super().available and self.is_on is not None
 
     @property
     def is_on(self) -> bool | None:
-        """Return the documented public working status as a problem state."""
-        return combo_problem_status(self.coordinator.data.get("combo_working_status"))
+        """Use the private error list, with public status as a fallback."""
+        codes = self.coordinator.data.get("combo_error_codes")
+        public_problem = combo_problem_status(self.coordinator.data.get("combo_working_status"))
+        if codes is not None:
+            return bool(codes) or public_problem is True
+        return public_problem
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Expose the reported error codes and names."""
+        codes = self.coordinator.data.get("combo_error_codes")
+        return {
+            "error_codes": codes,
+            "error_types": [combo_error_type(code) for code in codes] if codes is not None else None,
+        }

@@ -8,6 +8,27 @@ import zipfile
 from typing import Any
 
 
+COMBO_ERROR_TYPES = {2009: "stuck"}
+
+
+def combo_error_codes(value: Any) -> list[int] | None:
+    """Preserve reported Combo errors, including unknown codes."""
+    if not isinstance(value, list):
+        return None
+    codes = []
+    for code in value:
+        if isinstance(code, bool) or not isinstance(code, int) or code < 0:
+            return None
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
+def combo_error_type(code: int) -> str:
+    """Resolve Combo codes independently of other vacuum models."""
+    return COMBO_ERROR_TYPES.get(code, f"error_{code}")
+
+
 def current_map_resource(data: dict[str, Any]) -> tuple[str, str] | None:
     """Return the bucket and resource for the current map."""
     maps = data.get("mapList") or []
