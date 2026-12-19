@@ -50,6 +50,13 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(headers["t"], "123")
         self.assertEqual(headers["nonce"], "abc")
 
+    def test_problem_status(self):
+        self.assertTrue(api.combo_problem_status("InTrouble"))
+        self.assertFalse(api.combo_problem_status("Charging"))
+        self.assertFalse(api.combo_problem_status("Clearing"))
+        self.assertIsNone(api.combo_problem_status(None))
+        self.assertIsNone(api.combo_problem_status("unknown"))
+
     def test_invalid_device_or_credentials(self):
         for device, token, secret in (("../bad", "t", "s"), ("AABBCCDDEEFF", "", "s"),
                                       ("AABBCCDDEEFF", "t", "")):
