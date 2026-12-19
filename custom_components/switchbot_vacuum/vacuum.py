@@ -226,8 +226,8 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
                     "InRemoteControl": VacuumActivity.CLEANING,
                     "InDustCollecting": VacuumActivity.DOCKED,
                 }.get(public_status)
-            # Status 3 was observed while the robot was docked.
-            return VacuumActivity.DOCKED if status == 3 else None
+            # Observed on the Combo while docked (3) and sweeping (9).
+            return {3: VacuumActivity.DOCKED, 9: VacuumActivity.CLEANING}.get(status)
         if self._is_k10 or self._is_k10_pro:
             activity = K10_STATUS_TO_ACTIVITY.get(status)
         else:
