@@ -141,7 +141,6 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         | VacuumEntityFeature.RETURN_HOME
         | VacuumEntityFeature.FAN_SPEED
         | VacuumEntityFeature.SEND_COMMAND
-        | VacuumEntityFeature.BATTERY
     )
     def __init__(self, coordinator: SwitchBotS10Coordinator) -> None:
         """Initialize."""
@@ -171,11 +170,6 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         if activity is None:
             _LOGGER.debug("Unknown work_status=%s for %s", status, self.coordinator.device_mac)
         return activity
-
-    @property
-    def battery_level(self) -> int | None:
-        """Return battery level."""
-        return self.coordinator.data.get("battery")
 
     @property
     def fan_speed(self) -> str | None:
@@ -321,44 +315,37 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
                 )
             await self._async_clean_k10_rooms(rooms, times, force_order, mode, fan_level)
             return
+        if self._is_k10_pro:
+            raise HomeAssistantError("Room cleaning is not supported for this model")
         room_map = self.coordinator.data.get("rooms", {})
-        name_to_id = {v: k for k, v in room_map.items()}
-
         resolved = []
         for room in rooms:
-            if room.startswith("ROOM_"):
-                resolved.append(room)
-            elif room in name_to_id:
-                resolved.append(name_to_id[room])
-            else:
-                _LOGGER.warning("Unknown room: %s", room)
-                resolved.append(room)
-
-        if self._is_k10 or self._is_k10_pro:
-            _LOGGER.warning(
-                "K10+ does not support room-specific cleaning via cloud API "
-                "(uses local Qihoo SDK in the official app). Starting whole-house clean."
-            )
-            await self.coordinator.async_send_action("StartDefaultClean", {"CleanTimes": times})
-            self._optimistic_update(K10_WORK_STATUS_CLEANING)
-        else:
-            room_mode = {
-                "fan_level": fan_level if fan_level is not None else 1,
-                "times": times,
-                "type": mode if mode is not None else "sweep_mop",
-                "water_level": water_level if water_level is not None else 1,
-            }
-            room_list = [
-                {"room_id": r, "mode": dict(room_mode)} for r in resolved
+            matches = [
+                room_id for room_id, name in room_map.items()
+                if room == room_id or room.casefold() == name.casefold()
             ]
-            await self.coordinator.async_send_command(CMD_CLEAN, {
-                "0": "clean_rooms",
-                "1": {
-                    "force_order": force_order,
-                    "mode": room_mode,
-                    "rooms": room_list,
-                },
-            })
+            if len(matches) != 1:
+                raise HomeAssistantError(f"Room is unknown or ambiguous: {room}")
+            if matches[0] not in resolved:
+                resolved.append(matches[0])
+        if not resolved:
+            raise HomeAssistantError("Select at least one room")
+
+        room_mode = {
+            "fan_level": fan_level if fan_level is not None else 1,
+            "times": times,
+            "type": mode if mode is not None else "sweep_mop",
+            "water_level": water_level if water_level is not None else 1,
+        }
+        room_list = [{"room_id": r, "mode": dict(room_mode)} for r in resolved]
+        await self.coordinator.async_send_command(CMD_CLEAN, {
+            "0": "clean_rooms",
+            "1": {
+                "force_order": force_order,
+                "mode": room_mode,
+                "rooms": room_list,
+            },
+        })
         await self.coordinator.async_request_refresh()
 
     async def async_force_refresh(self) -> None:
