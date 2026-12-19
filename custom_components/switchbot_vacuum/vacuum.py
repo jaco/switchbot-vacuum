@@ -12,7 +12,7 @@ from homeassistant.components.vacuum import (
     VacuumEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity import DeviceInfo
@@ -133,6 +133,13 @@ async def async_setup_entry(
             vol.Required("times", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=2639999)),
         },
         "async_clean_combo",
+    )
+    platform.async_register_entity_service(
+        "list_combo_scenes", {}, "async_list_combo_scenes",
+        supports_response=SupportsResponse.ONLY,
+    )
+    platform.async_register_entity_service(
+        "run_combo_scene", {vol.Required("scene_id"): str}, "async_run_combo_scene",
     )
     platform.async_register_entity_service(
         "set_combo_parameters",
@@ -284,6 +291,24 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         await self._async_combo_command("startClean", {
             "action": mode, "param": {"fanLevel": fan_level, "times": times},
         })
+
+    async def async_list_combo_scenes(self) -> dict[str, Any]:
+        """Return the account's manual SwitchBot scenes."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action is only available for the Combo")
+        try:
+            return {"scenes": await self.coordinator.async_combo_scenes()}
+        except ComboApiError as exc:
+            raise HomeAssistantError(str(exc)) from None
+
+    async def async_run_combo_scene(self, scene_id: str) -> None:
+        """Run a manual SwitchBot scene, including all its configured actions."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action is only available for the Combo")
+        try:
+            await self.coordinator.async_execute_combo_scene(scene_id)
+        except ComboApiError as exc:
+            raise HomeAssistantError(str(exc)) from None
 
     async def async_set_combo_parameters(self, fan_level: int, times: int) -> None:
         """Change the Combo's cleaning parameters without starting a clean."""

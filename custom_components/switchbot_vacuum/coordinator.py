@@ -295,6 +295,20 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._combo_status_time = float('-inf')
         await self.async_request_refresh()
 
+    async def async_combo_scenes(self) -> list[dict[str, str]]:
+        """List manual scenes using the configured public API credentials."""
+        if not self._is_k10_combo() or not self.combo_controls_configured:
+            raise HomeAssistantError("Configure Combo API credentials in the integration options")
+        return await self._combo_api().scenes()
+
+    async def async_execute_combo_scene(self, scene_id: str) -> None:
+        """Execute a manual scene once. It may include other devices."""
+        if not self._is_k10_combo() or not self.combo_controls_configured:
+            raise HomeAssistantError("Configure Combo API credentials in the integration options")
+        await self._combo_api().execute_scene(scene_id)
+        self._combo_status_time = float("-inf")
+        await self.async_request_refresh()
+
     async def async_send_action(
         self, identifier: str, input_data: dict[str, Any] | None = None
     ) -> dict[str, Any]:

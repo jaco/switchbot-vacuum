@@ -137,3 +137,26 @@ set_combo_parameters:
           max: 2639999
           step: 1
 
+list_combo_scenes:
+  name: "List SwitchBot scenes"
+  description: "Return manual scenes on the configured SwitchBot API account."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+
+run_combo_scene:
+  name: "Run SwitchBot scene"
+  description: "Run all actions in a manual SwitchBot scene, including actions for other devices."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    scene_id:
+      name: "Scene ID"
+      description: "ID returned by List SwitchBot scenes."
+      required: true
+      selector:
+        text:
+

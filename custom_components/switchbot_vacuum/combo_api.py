@@ -46,13 +46,16 @@ class ComboApi:
         self.token = token
         self.secret = secret
 
-    async def _request(self, method: str, path: str, payload: dict[str, Any] | None = None):
+    async def _request(
+        self, method: str, path: str, payload: dict[str, Any] | None = None,
+        *, account_path: bool = False, allow_list: bool = False,
+    ) -> dict[str, Any] | list[Any]:
         headers = signed_headers(
             self.token, self.secret, timestamp=str(int(time.time() * 1000)), nonce=str(uuid.uuid4())
         )
         try:
             async with self.session.request(
-                method, f"{API_URL}/devices/{self.device_id}/{path}",
+                method, f"{API_URL}/{path}" if account_path else f"{API_URL}/devices/{self.device_id}/{path}",
                 headers=headers, json=payload, timeout=aiohttp.ClientTimeout(total=30),
                 allow_redirects=False,
             ) as response:
@@ -68,14 +71,14 @@ class ComboApi:
         body = result.get("body")
         if body is None:
             return {}
-        if not isinstance(body, dict):
+        if not isinstance(body, dict) and not (allow_list and isinstance(body, list)):
             raise ComboApiError("SwitchBot API returned an invalid response body")
         return body
 
     async def status(self) -> dict[str, Any]:
         """Read status to verify credentials and device type."""
         body = await self._request("GET", "status")
-        if body.get("deviceType") != "Robot Vacuum Cleaner K10+ Pro Combo":
+        if not isinstance(body, dict) or body.get("deviceType") != "Robot Vacuum Cleaner K10+ Pro Combo":
             raise ComboApiError("The API device is not a K10+ Pro Combo")
         return body
 
@@ -84,6 +87,25 @@ class ComboApi:
         await self._request("POST", "commands", {
             "commandType": "command", "command": command, "parameter": parameter,
         })
+    async def scenes(self) -> list[dict[str, str]]:
+        """List manual scenes on the account."""
+        body = await self._request("GET", "scenes", account_path=True, allow_list=True)
+        if not isinstance(body, list):
+            raise ComboApiError("SwitchBot API returned an invalid scene list")
+        return [
+            {"scene_id": item["sceneId"], "scene_name": item["sceneName"]}
+            for item in body
+            if isinstance(item, dict)
+            and isinstance(item.get("sceneId"), str)
+            and isinstance(item.get("sceneName"), str)
+        ]
+
+    async def execute_scene(self, scene_id: str) -> None:
+        """Execute one existing manual scene once."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", scene_id):
+            raise ComboApiError("Invalid SwitchBot scene ID")
+        await self._request("POST", f"scenes/{scene_id}/execute", account_path=True)
+
 
 def combo_problem_status(status: str | None) -> bool | None:
     """Return the problem state for a documented Combo working status."""
