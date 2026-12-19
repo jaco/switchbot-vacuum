@@ -111,3 +111,29 @@ set_combo_volume:
           min: 0
           max: 100
           step: 1
+
+set_combo_parameters:
+  name: "Set Combo cleaning parameters"
+  description: "Change the K10+ Pro Combo fan level and number of passes."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    fan_level:
+      name: "Fan level"
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4
+          step: 1
+    times:
+      name: "Passes"
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 2639999
+          step: 1
+

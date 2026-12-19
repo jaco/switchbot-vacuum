@@ -623,6 +623,13 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "battery": battery,
             "work_status": status.get("workStatus"),
             "combo_working_status": public_status.get("workingStatus"),
+            "combo_task_type": public_status.get("taskType") if public_status.get("taskType") in (
+                "standBy", "explore", "cleanAll", "cleanArea", "cleanRoom",
+                "backToCharge", "collectDust", "remoteControl", "cleanWithExplorer",
+            ) else None,
+            "combo_online_status": public_status.get("onlineStatus") if public_status.get("onlineStatus") in (
+                "online", "offline",
+            ) else None,
             "clean_mode": {},
             "clean_summary": {},
             "rooms": {},
@@ -683,3 +690,4 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "firmware": props.get(PROP_FIRMWARE, ""),
             "rooms": self._rooms,
         }
+

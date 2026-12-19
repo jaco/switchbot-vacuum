@@ -61,9 +61,16 @@ class ComboApi:
                 result = await response.json()
         except (aiohttp.ClientError, TimeoutError, ValueError):
             raise ComboApiError("SwitchBot API connection failed; check robot state before retrying") from None
+        if not isinstance(result, dict):
+            raise ComboApiError("SwitchBot API returned an invalid response")
         if result.get("statusCode") != 100:
             raise ComboApiError(f"SwitchBot API rejected request (code {result.get('statusCode')})")
-        return result.get("body") or {}
+        body = result.get("body")
+        if body is None:
+            return {}
+        if not isinstance(body, dict):
+            raise ComboApiError("SwitchBot API returned an invalid response body")
+        return body
 
     async def status(self) -> dict[str, Any]:
         """Read status to verify credentials and device type."""
@@ -77,3 +84,4 @@ class ComboApi:
         await self._request("POST", "commands", {
             "commandType": "command", "command": command, "parameter": parameter,
         })
+

@@ -135,6 +135,14 @@ async def async_setup_entry(
         "async_clean_combo",
     )
     platform.async_register_entity_service(
+        "set_combo_parameters",
+        {
+            vol.Required("fan_level"): vol.All(vol.Coerce(int), vol.Range(min=1, max=4)),
+            vol.Required("times", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=2639999)),
+        },
+        "async_set_combo_parameters",
+    )
+    platform.async_register_entity_service(
         "set_combo_volume",
         {vol.Required("volume"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100))},
         "async_set_combo_volume",
@@ -239,8 +247,12 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         summary = self.coordinator.data.get("clean_summary", {})
         attrs: dict[str, Any] = {}
         if self._is_combo:
-            return {"work_status": self.coordinator.data.get("work_status"),
-                    "working_status": self.coordinator.data.get("combo_working_status")}
+            return {
+                "work_status": self.coordinator.data.get("work_status"),
+                "working_status": self.coordinator.data.get("combo_working_status"),
+                "task_type": self.coordinator.data.get("combo_task_type"),
+                "online_status": self.coordinator.data.get("combo_online_status"),
+            }
 
         if isinstance(mode, dict):
             attrs["times"] = mode.get("times", 1)
@@ -272,6 +284,12 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         await self._async_combo_command("startClean", {
             "action": mode, "param": {"fanLevel": fan_level, "times": times},
         })
+
+    async def async_set_combo_parameters(self, fan_level: int, times: int) -> None:
+        """Change the Combo's cleaning parameters without starting a clean."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action is only available for the Combo")
+        await self._async_combo_command("changeParam", {"fanLevel": fan_level, "times": times})
 
     async def async_set_combo_volume(self, volume: int) -> None:
         """Set the Combo's speaker volume."""
@@ -463,4 +481,5 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         self._optimistic_update(K10_WORK_STATUS_CLEANING)
         # The immediate cloud read can still report the pre-start docked state.
         # Let the existing periodic coordinator poll observe the published status.
+
 
