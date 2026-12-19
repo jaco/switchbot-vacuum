@@ -350,6 +350,12 @@ MIT
 
 The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The Combo uses its own private map endpoints and reads room labels from the current map archive. Map graphics and editing are not exposed. The public API does not document a separate resume, stop, or locate command for this model.
 
+### Combo error reporting
+
+The Combo error sensor and problem binary sensor read the private status response's `errorList`. They work with the integration's account connection. An empty list clears the problem. A missing or malformed list makes the error sensor unavailable, and the problem sensor can use the public status if configured.
+
+On one K10+ Pro Combo, the app's “Robot Stuck” warning coincided with code `2009`. The Combo reports this as `stuck`. Other codes remain visible as `error_<code>` until verified. The `error_codes` and `error_types` attributes retain all active errors. Code meanings are model-specific.
+
 ### Combo room cleaning
 
 The current map is downloaded in memory and room names are discovered automatically. Five room labels were verified on a K10+ Pro Combo. Room sensors and the vacuum's `rooms` attribute expose the IDs and names. Refresh with `switchbot_vacuum.force_refresh` after changing the map in the app. No developer token or separate Home Assistant SwitchBot Cloud integration is needed for room cleaning.
