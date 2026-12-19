@@ -315,11 +315,11 @@ K10+ controls require an internet connection and use an unofficial cloud API, wh
 
 ### K10+ Pro Combo controls
 
-The Combo uses the matching official **SwitchBot Cloud** vacuum entity for start, pause, return to base and suction. Configure the same device in the official integration first. The custom entity remains available for status if the cloud entity is unavailable, but its controls are then disabled.
+The Combo works independently of Home Assistant's SwitchBot Cloud integration. Status uses this integration's SwitchBot account connection. To enable controls, open **Settings → Devices & services → SwitchBot Vacuum → Configure** and enter the SwitchBot developer API token and secret from the SwitchBot app. The integration validates them against the selected Combo. Removing the credentials disables controls while leaving status available.
 
-Start uses the official integration's sweep command. Fit the appropriate cleaning attachment before starting. The official entity does not expose mop selection, repeat count or volume through these controls. Combo room cleaning is not supported yet. Avoid targeting both vacuum entities in the same automation.
+The standard vacuum actions start a sweep at fan level 1 for one pass, pause, return to base and change suction. The fan-speed action also sets the pass count to one. Use `switchbot_vacuum.clean_combo` for an explicit `mode` (sweep or mop), `fan_level` (1–4) and `times`. Use `switchbot_vacuum.set_combo_volume` for volume (0–100).
 
-The [SwitchBot API documentation](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/robot-vacuum/k10-pro-combo.md) describes additional commands and parameters. These require further integration work and hardware verification.
+Fit the appropriate cleaning attachment before starting. Combo room cleaning is not implemented. These commands use the [SwitchBot public API](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/robot-vacuum/k10-pro-combo.md) and require internet access. They have not yet been verified on physical Combo hardware.
 
 ## Technical notes
 
@@ -332,4 +332,3 @@ The [SwitchBot API documentation](https://github.com/OpenWonderLabs/SwitchBotAPI
 ## License
 
 MIT
-
