@@ -343,6 +343,7 @@ MIT
 | Change fan level and passes | `set_combo_parameters` via public API |
 | Speaker volume | `set_combo_volume` via public API |
 | Battery, working status, task type, online status | Status polling, with public credentials for public status |
+| Problem binary sensor | Public `InTrouble` status, unavailable when public status is unknown |
 | Room selection, maps, zones, map editing | No documented Combo public API; private support unverified |
 | Station operations, scheduling, quiet hours, maintenance and history | No documented Combo public API controls; private support unverified |
 
