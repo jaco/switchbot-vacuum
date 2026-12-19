@@ -2,9 +2,12 @@
 import importlib.util
 import io
 import json
+import sys
+import types
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 path = Path(__file__).resolve().parents[1] / "custom_components/switchbot_vacuum/combo_private.py"
 spec = importlib.util.spec_from_file_location("combo_private", path)
@@ -13,6 +16,29 @@ spec.loader.exec_module(module)
 
 
 class RoomParametersTest(unittest.TestCase):
+    def test_download_closes_resources(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("labels.json", json.dumps({"data": [{"id": "ROOM_001", "name": "Office"}]}))
+        body = MagicMock()
+        body.read.return_value = archive.getvalue()
+        client = MagicMock()
+        client.get_object.return_value = {"Body": body}
+        session = MagicMock()
+        session.create_client.return_value = client
+        botocore = types.ModuleType("botocore")
+        botocore.session = types.ModuleType("botocore.session")
+        botocore.session.get_session = lambda: session
+        config = types.ModuleType("botocore.config")
+        config.Config = MagicMock()
+        credentials = {"AccessKeyId": "test", "SecretAccessKey": "test", "SessionToken": "test"}
+        with patch.dict(sys.modules, {"botocore": botocore, "botocore.session": botocore.session,
+                                      "botocore.config": config}):
+            self.assertEqual(module.download_combo_rooms("bucket", "map", "eu-central-1", credentials),
+                             {"ROOM_001": "Office"})
+        body.close.assert_called_once()
+        client.close.assert_called_once()
+
     def test_map_labels(self):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as zf:
