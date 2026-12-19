@@ -4,6 +4,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.switchbot_vacuum.const import (
     WORK_STATUS_CHARGE_DONE,
@@ -76,11 +77,6 @@ class TestVacuumState:
         vac = SwitchBotS10Vacuum(mock_coordinator)
         assert vac.activity.value == "idle"
 
-    def test_battery_level(self, mock_coordinator):
-        """Test battery level is read from data."""
-        vac = SwitchBotS10Vacuum(mock_coordinator)
-        assert vac.battery_level == 85
-
     def test_fan_speed(self, mock_coordinator):
         """Test fan speed maps from fan_level."""
         vac = SwitchBotS10Vacuum(mock_coordinator)
@@ -148,7 +144,7 @@ class TestVacuumCommands:
         """Test clean_rooms with room IDs."""
         vac = SwitchBotS10Vacuum(mock_coordinator)
         await vac.async_clean_rooms(
-            rooms=["ROOM_013", "ROOM_008"],
+            rooms=["ROOM_013", "ROOM_001"],
             mode="mop",
             fan_level=1,
             water_level=2,
@@ -166,6 +162,34 @@ class TestVacuumCommands:
 
 class TestRoomNameResolution:
     """Test that clean_rooms accepts room names, not just IDs."""
+
+    @pytest.mark.asyncio
+    async def test_unknown_room_is_rejected(self, mock_coordinator):
+        """An unknown room must never trigger a cleaning command."""
+        vac = SwitchBotS10Vacuum(mock_coordinator)
+        with pytest.raises(HomeAssistantError, match="unknown or ambiguous"):
+            await vac.async_clean_rooms(rooms=["Kitchen", "Missing"])
+        mock_coordinator.async_send_command.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_ambiguous_room_is_rejected(self, mock_coordinator):
+        """Duplicate room names require an explicit ID."""
+        mock_coordinator.data["rooms"]["ROOM_014"] = "Kitchen"
+        vac = SwitchBotS10Vacuum(mock_coordinator)
+        with pytest.raises(HomeAssistantError, match="unknown or ambiguous"):
+            await vac.async_clean_rooms(rooms=["Kitchen"])
+        mock_coordinator.async_send_command.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_unsupported_pro_never_starts_full_clean(self, mock_coordinator):
+        """A room request cannot start a whole-house clean."""
+        vac = SwitchBotS10Vacuum(mock_coordinator)
+        vac._is_k10_pro = True
+        mock_coordinator.async_send_action = AsyncMock()
+        with pytest.raises(HomeAssistantError, match="not supported"):
+            await vac.async_clean_rooms(rooms=["Kitchen"])
+        mock_coordinator.async_send_action.assert_not_awaited()
+        mock_coordinator.async_send_command.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_resolve_room_names(self, mock_coordinator):

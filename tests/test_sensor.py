@@ -5,7 +5,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from custom_components.switchbot_vacuum.sensor import SwitchBotRoomSensor
+from custom_components.switchbot_vacuum.sensor import (
+    SwitchBotRoomSensor,
+    SwitchBotVacuumBattery,
+)
 
 
 @pytest.fixture
@@ -18,6 +21,16 @@ def mock_coordinator():
     coord.device_mac = "AABBCCDDEEFF"
     coord.device_name = "S10"
     return coord
+
+
+@pytest.mark.parametrize("battery", [0, 42, 100, None])
+def test_battery_sensor(mock_coordinator, battery):
+    """Report the coordinator's battery value through a dedicated sensor."""
+    mock_coordinator.data["battery"] = battery
+    sensor = SwitchBotVacuumBattery(mock_coordinator)
+    assert sensor.native_value == battery
+    assert sensor.unique_id == "AABBCCDDEEFF_battery"
+    assert sensor.device_class == "battery"
 
 
 class TestRoomSensor:
