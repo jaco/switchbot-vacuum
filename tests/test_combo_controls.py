@@ -90,6 +90,24 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             await api.ComboApi(session, "AABBCCDDEEFF", "token", "secret").command("dock")
         self.assertEqual(len(session.calls), 1)
 
+    async def test_scene_list_and_execution(self):
+        session = Session([
+            Response({"statusCode": 100, "body": [{"sceneId": "T02-123", "sceneName": "Kitchen"}]}),
+            Response({"statusCode": 100, "body": {}}),
+        ])
+        client = api.ComboApi(session, "AABBCCDDEEFF", "token", "secret")
+        self.assertEqual(await client.scenes(), [{"scene_id": "T02-123", "scene_name": "Kitchen"}])
+        await client.execute_scene("T02-123")
+        self.assertEqual(session.calls[0][1], api.API_URL + "/scenes")
+        self.assertEqual(session.calls[1][1], api.API_URL + "/scenes/T02-123/execute")
+
+    async def test_invalid_scene_id_is_not_sent(self):
+        session = Session([])
+        client = api.ComboApi(session, "AABBCCDDEEFF", "token", "secret")
+        with self.assertRaises(api.ComboApiError):
+            await client.execute_scene("../other")
+        self.assertEqual(session.calls, [])
+
     async def test_malformed_responses_are_reported(self):
         for body in (None, [], {"statusCode": 100, "body": ["invalid"]}):
             session = Session([Response(body)])
