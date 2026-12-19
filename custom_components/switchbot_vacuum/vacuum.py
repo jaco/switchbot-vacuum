@@ -229,9 +229,10 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
                     "InDustCollecting": VacuumActivity.DOCKED,
                 }.get(public_status)
             # Observed while charging (2), charge complete (3), sweeping (9)
-            # and paused (11).
+            # paused (11), and returning to the dock (15).
             return {2: VacuumActivity.DOCKED, 3: VacuumActivity.DOCKED,
-                    9: VacuumActivity.CLEANING, 11: VacuumActivity.PAUSED}.get(status)
+                    9: VacuumActivity.CLEANING, 11: VacuumActivity.PAUSED,
+                    15: VacuumActivity.RETURNING}.get(status)
         if self._is_k10 or self._is_k10_pro:
             activity = K10_STATUS_TO_ACTIVITY.get(status)
         else:

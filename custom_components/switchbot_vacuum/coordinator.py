@@ -640,11 +640,14 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 self._combo_report_time = time.monotonic()
                 data = await self._combo_route_request("sweeper/v1/taskRecord/list", {"page": 0})
                 record = latest_combo_report(data)
-                if not record or record["taskID"] == self._combo_last_report_id:
+                if not record:
                     return
                 if (self._combo_task_id and record["taskID"] != self._combo_task_id
                         and time.monotonic() - self._combo_live_end < 300):
-                    self._combo_report_time = float("-inf")
+                    # The cloud may publish the report shortly after docking.
+                    self._combo_report_time = time.monotonic() - 270
+                    return
+                if record["taskID"] == self._combo_last_report_id:
                     return
                 resource = record["data"]["resource"]
                 if not resource or "://" in resource or ".." in resource.split("/"):
@@ -682,6 +685,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 return
             if task_id != self._combo_task_id:
                 self._combo_task_id = task_id
+                self._combo_report_time = float("-inf")
                 self._combo_track = []
                 self._combo_track_index = 0
                 self._combo_pose = None
