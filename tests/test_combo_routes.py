@@ -32,6 +32,15 @@ def archive(map_id="test-map"):
 
 
 class ComboRoutesTest(unittest.TestCase):
+    def test_latest_zone_report_uses_clean_areas(self):
+        records = [
+            {"taskID": "room", "timestamp": 10, "status": 1,
+             "action": "clean_rooms", "data": {"resource": "room.zip"}},
+            {"taskID": "zone", "timestamp": 20, "status": 1,
+             "action": "clean_areas", "data": {"resource": "zone.zip"}},
+        ]
+        self.assertEqual(routes.latest_combo_report({"recordList": records})["taskID"], "zone")
+
     def test_latest_completed_report(self):
         def record(task, stamp, status=1, action="clean_rooms"):
             return {"taskID": task, "timestamp": stamp, "status": status,
