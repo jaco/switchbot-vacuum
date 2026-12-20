@@ -319,7 +319,7 @@ The Combo works independently of Home Assistant's SwitchBot Cloud integration. S
 
 With developer credentials configured, the standard vacuum actions also start a sweep at fan level 1 for one pass and change suction. Pause and return to base use the private account connection. The fan-speed action also sets the pass count to one. Use `switchbot_vacuum.set_combo_parameters` to change fan level and passes without starting a clean. Public status also exposes the reported task type and online status as vacuum attributes. Use `switchbot_vacuum.clean_combo` for an explicit `mode` (sweep or mop), `fan_level` (1–4) and `times`. Use `switchbot_vacuum.set_combo_volume` for volume (0–100).
 
-Fit the appropriate cleaning attachment before starting. The developer-credential controls use the [SwitchBot public API](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/robot-vacuum/k10-pro-combo.md). All Combo controls require internet access. Public API commands and the Home Assistant command path still need physical verification.
+Fit the appropriate cleaning attachment before starting. The developer-credential controls use the [SwitchBot public API](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/robot-vacuum/k10-pro-combo.md). All Combo controls require internet access. The private room and zone command paths have been verified on a K10+ Pro Combo. Public API features require separate developer credentials as described above.
 
 ## Technical notes
 
@@ -348,7 +348,7 @@ MIT
 | Saved map display | Camera entity with room outlines and names |
 | Live position and cleaning trail | Private cloud monitor and completed cleaning reports |
 | Zone cleaning | One rectangle via `clean_zone` |
-| Map editing | Not implemented |
+| Light and Dark carpet rectangles | Add, resize, move, list and remove through actions |
 | Station operations, scheduling, quiet hours, maintenance and history | No documented Combo public API controls; private support unverified |
 
 The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The Combo uses its own private map endpoints and reads room labels from the current map archive. The public API does not document a separate resume, stop, or locate command for this model.
@@ -375,7 +375,7 @@ displayed when its map matches the saved floor plan. The camera's `route`
 attribute indicates whether it shows a live, current or last-clean route.
 The monitor closes when cleaning stops or the integration unloads. This uses
 private SwitchBot cloud endpoints and requires an internet connection.
-Obstacles and map editing are not supported. The camera is unavailable if the
+Obstacle editing and a graphical map editor are not supported. The camera is unavailable if the
 current archive does not contain a supported map format.
 
 ### Combo zone cleaning
@@ -402,9 +402,7 @@ data:
 ```
 
 The integration checks the current map identity before sending the request.
-One rectangle is supported. Mop mode requires the mop attachment. The app's
-zone request was observed on a Combo. The Home Assistant command still needs
-a physical test.
+One rectangle is supported. Mop mode requires the mop attachment. The Home Assistant zone command was verified on a Combo by cleaning the intended rectangle.
 
 ### Combo room cleaning
 
@@ -423,8 +421,30 @@ data:
   force_order: true
 ```
 
-Replace the entity ID and room name with those shown in your installation. Combo requests support sweep or mop, fan levels 1–4 and one or two passes. The request uses low water level internally and does not accept a water override. Fit the mop attachment before requesting mop. The app's room-cleaning request and pause were observed on hardware. The Home Assistant command path, multi-room ordering and mop mode remain to be verified. Return-to-base uses the command ID from the S10 implementation and still needs a Combo payload check. The private API may change without notice.
+Replace the entity ID and room name with those shown in your installation. Combo requests support sweep or mop, fan levels 1–4 and one or two passes. The request uses low water level internally and does not accept a water override. Fit the mop attachment before requesting mop. Room cleaning, pause and return to base were verified on a Combo. Multi-room ordering and all mop cleaning combinations still need broader hardware coverage. The private API may change without notice.
 
 ### SwitchBot manual scenes
 
 The SwitchBot app supports Combo automation and scene actions. Create a manual scene in the app, then use `switchbot_vacuum.list_combo_scenes` to retrieve its ID and `switchbot_vacuum.run_combo_scene` with `scene_id` to run it. These actions use the configured public API credentials. Running a scene executes **every action** in that scene, including actions for other devices. Available scene actions depend on the SwitchBot app and account. This does not expose map data or allow arbitrary room IDs to be sent.
+
+
+
+### Combo carpet editing
+
+The following actions edit persistent carpet rectangles on the current map while the vacuum is docked. They use the integration's account connection and do not require the separate Home Assistant SwitchBot Cloud integration.
+
+| Action | Purpose |
+| --- | --- |
+| `switchbot_vacuum.list_carpet_areas` | Return carpet marker IDs and types for the selected map |
+| `switchbot_vacuum.add_light_carpet` / `add_dark_carpet` | Create a rectangle |
+| `switchbot_vacuum.update_light_carpet` / `update_dark_carpet` | Move or resize an existing rectangle using its marker ID |
+| `switchbot_vacuum.remove_carpet` | Remove a marker by ID |
+
+Use the Map camera's `map_id` attribute. Rectangle edges are percentages of the full camera image measured from the top left, as with `clean_zone`. Use the Actions developer tool to enter the target, map ID and bounds. For updates and removal, first list the areas to obtain the marker ID. Changes are saved to the SwitchBot map. Refresh the map after editing and check the result in the app. If a write fails or times out, check the map before retrying.
+
+Light and Dark carpet creation and removal were checked on a K10+ Pro Combo. The private map API may change without notice.
+
+### Planned work
+
+- A Home Assistant dashboard editor for drawing and resizing carpet rectangles on the map, with a preview and explicit save or cancel. The current actions support numeric coordinates.
+- Investigate S20 support separately, starting with model-specific evidence for local BLE capabilities and assessing any additional cloud functionality.
