@@ -448,3 +448,14 @@ Light and Dark carpet creation and removal were checked on a K10+ Pro Combo. The
 
 - A Home Assistant dashboard editor for drawing and resizing carpet rectangles on the map, with a preview and explicit save or cancel. The current actions support numeric coordinates.
 - Investigate S20 support separately, starting with model-specific evidence for local BLE capabilities and assessing any additional cloud functionality.
+
+### Running the test suite
+
+Use Python 3.14 and an isolated virtual environment. From the repository root, install the test dependencies and run pytest.
+
+```sh
+python -m pip install -r requirements-test.txt
+python -m pytest -q
+```
+
+The suite uses Home Assistant's Python runtime with mocked cloud requests. It does not require a SwitchBot account or a running Home Assistant instance.

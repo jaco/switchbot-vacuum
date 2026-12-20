@@ -1,0 +1,5 @@
+# Python 3.14
+homeassistant==2026.12.3
+aiobotocore==3.10.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
