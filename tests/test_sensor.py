@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from unittest.mock import MagicMock
+from types import SimpleNamespace
 
 import pytest
 
 from custom_components.switchbot_vacuum.sensor import (
     SwitchBotRoomSensor,
     SwitchBotVacuumBattery,
+    async_setup_entry,
 )
+from custom_components.switchbot_vacuum.const import DOMAIN, SUPPORTED_DEVICE_TYPES
 
 
 @pytest.fixture
@@ -31,6 +34,22 @@ def test_battery_sensor(mock_coordinator, battery):
     assert sensor.native_value == battery
     assert sensor.unique_id == "AABBCCDDEEFF_battery"
     assert sensor.device_class == "battery"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("device_type", sorted(SUPPORTED_DEVICE_TYPES))
+async def test_battery_created_for_each_supported_model(mock_coordinator, device_type):
+    """Every supported model receives a dedicated battery sensor."""
+    mock_coordinator.data["battery"] = 42
+    entry = SimpleNamespace(entry_id="test", data={"device_type": device_type})
+    hass = SimpleNamespace(data={DOMAIN: {"test": mock_coordinator}})
+    add_entities = MagicMock()
+    await async_setup_entry(hass, entry, add_entities)
+    entities = add_entities.call_args_list[0].args[0]
+    batteries = [entity for entity in entities if isinstance(entity, SwitchBotVacuumBattery)]
+    assert len(batteries) == 1
+    assert batteries[0].native_value == 42
+    assert batteries[0].device_class == "battery"
 
 
 class TestRoomSensor:
