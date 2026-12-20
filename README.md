@@ -446,8 +446,11 @@ Light and Dark carpet creation and removal were checked on a K10+ Pro Combo. The
 
 ### Planned work
 
-- A Home Assistant dashboard editor for drawing and resizing carpet rectangles on the map, with a preview and explicit save or cancel. The current actions support numeric coordinates.
 - Investigate S20 support separately, starting with model-specific evidence for local BLE capabilities and assessing any additional cloud functionality.
+
+### Combo carpet editor and room persistence
+
+The optional [Combo carpet editor](COMBO-CARPET-EDITOR.md) provides a dashboard card for drawing, moving, resizing and removing carpet rectangles. The integration also retains discovered room names across Home Assistant restarts and refreshes them in the background.
 
 ### Running the test suite
 
