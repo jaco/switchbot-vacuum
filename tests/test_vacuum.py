@@ -10,9 +10,9 @@ from custom_components.switchbot_vacuum.const import (
     WORK_STATUS_CHARGE_DONE,
     WORK_STATUS_CHARGING,
     WORK_STATUS_CLEANING,
-    WORK_STATUS_GO_CHARGE,
-    WORK_STATUS_PAUSED,
-    WORK_STATUS_STANDBY,
+    WORK_STATUS_GO_CHARGE_2,
+    WORK_STATUS_PAUSED_2,
+    CMD_GO_CHARGE,
 )
 from custom_components.switchbot_vacuum.vacuum import SwitchBotS10Vacuum
 
@@ -61,19 +61,19 @@ class TestVacuumState:
 
     def test_activity_paused(self, mock_coordinator):
         """Test paused status maps to PAUSED."""
-        mock_coordinator.data["work_status"] = WORK_STATUS_PAUSED
+        mock_coordinator.data["work_status"] = WORK_STATUS_PAUSED_2
         vac = SwitchBotS10Vacuum(mock_coordinator)
         assert vac.activity.value == "paused"
 
     def test_activity_returning(self, mock_coordinator):
         """Test go charge maps to RETURNING."""
-        mock_coordinator.data["work_status"] = WORK_STATUS_GO_CHARGE
+        mock_coordinator.data["work_status"] = WORK_STATUS_GO_CHARGE_2
         vac = SwitchBotS10Vacuum(mock_coordinator)
         assert vac.activity.value == "returning"
 
     def test_activity_idle_when_standby(self, mock_coordinator):
-        """Test standby maps to IDLE."""
-        mock_coordinator.data["work_status"] = WORK_STATUS_STANDBY
+        """Test the observed sleeping status maps to IDLE."""
+        mock_coordinator.data["work_status"] = 21
         vac = SwitchBotS10Vacuum(mock_coordinator)
         assert vac.activity.value == "idle"
 
@@ -128,7 +128,7 @@ class TestVacuumCommands:
         vac = SwitchBotS10Vacuum(mock_coordinator)
         await vac.async_return_to_base()
         args = mock_coordinator.async_send_command.call_args
-        assert args[0][0] == 1008  # CMD_GO_CHARGE
+        assert args[0][0] == CMD_GO_CHARGE
 
     @pytest.mark.asyncio
     async def test_set_fan_speed(self, mock_coordinator):
@@ -240,3 +240,4 @@ class TestForceRefresh:
         await vac.async_force_refresh()
         mock_coordinator.async_refresh_rooms.assert_called_once()
         mock_coordinator.async_refresh.assert_called_once()
+

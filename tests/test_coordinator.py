@@ -42,7 +42,7 @@ def _make_response(data: dict, status: int = 200):
     return resp
 
 
-def _patch_session(response):
+def _patch_session(response, userinfo=None):
     """Create a patched aiohttp.ClientSession context manager."""
     mock_session = AsyncMock()
     mock_session.__aenter__ = AsyncMock(return_value=mock_session)
@@ -51,6 +51,18 @@ def _patch_session(response):
         __aenter__=AsyncMock(return_value=response),
         __aexit__=AsyncMock(return_value=False),
     ))
+    if userinfo is not None:
+        mock_session.post.side_effect = [
+            mock_session.post.return_value,
+            AsyncMock(__aenter__=AsyncMock(return_value=userinfo),
+                      __aexit__=AsyncMock(return_value=False)),
+            AsyncMock(
+                __aenter__=AsyncMock(return_value=_make_response({
+                    "data": [{"name": "wonderlabs", "host": "https://example.test"}]
+                })),
+                __aexit__=AsyncMock(return_value=False),
+            ),
+        ]
     return patch("aiohttp.ClientSession", return_value=mock_session)
 
 
@@ -66,10 +78,13 @@ class TestLogin:
                 "refresh_token": "test_refresh",
             }
         })
-        with _patch_session(resp):
+        userinfo = _make_response({"body": {"botRegion": "eu"}})
+        with _patch_session(resp, userinfo):
             coordinator = SwitchBotS10Coordinator(mock_hass, mock_entry)
             await coordinator.async_login()
             assert coordinator.access_token == "test_jwt_token"
+            assert coordinator.bot_region == "eu"
+            assert coordinator.wonderlab_endpoint == "https://example.test"
 
     @pytest.mark.asyncio
     async def test_login_failure_raises(self, mock_hass, mock_entry):
@@ -202,3 +217,4 @@ class TestSendCommand:
                 }},
             )
             assert result["resultCode"] == 100
+
