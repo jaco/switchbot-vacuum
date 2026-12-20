@@ -164,4 +164,3 @@ S3_REGION: Final = "eu-central-1"
 UPDATE_INTERVAL_SECONDS: Final = 30
 TOKEN_REFRESH_SECONDS: Final = 5400  # 1.5 hours
 ROOM_REFRESH_SECONDS: Final = 86400  # 24 hours
-

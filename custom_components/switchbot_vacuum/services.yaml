@@ -1,3 +1,87 @@
+add_dark_carpet:
+  name: "Add Combo dark carpet"
+  description: "Create a persistent Dark carpet rectangle on the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      name: "Top (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      name: "Right (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      name: "Bottom (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+
+remove_carpet:
+  name: "Remove Combo carpet"
+  description: "Remove one carpet marker from the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    marker_id:
+      name: "Marker ID"
+      description: "Use list_carpet_areas to find the marker ID."
+      required: true
+      selector:
+        text:
+
+list_carpet_areas:
+  name: "List Combo carpet areas"
+  description: "Return carpet marker IDs on the selected current map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+
 clean_zone:
   name: "Clean Combo zone"
   description: "Clean one rectangle on the current Combo map. Coordinates are percentages of the full map image from its top left."
@@ -238,3 +322,167 @@ run_combo_scene:
       required: true
       selector:
         text:
+
+update_dark_carpet:
+  name: "Update Combo dark carpet"
+  description: "Move or resize one existing Dark carpet on the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    marker_id:
+      name: "Marker ID"
+      description: "Use list_carpet_areas to find the Dark carpet ID."
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      name: "Top (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      name: "Right (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      name: "Bottom (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+
+
+add_light_carpet:
+  name: "Add Combo light carpet"
+  description: "Create a persistent Light carpet rectangle on the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      name: "Top (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      name: "Right (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      name: "Bottom (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+
+update_light_carpet:
+  name: "Update Combo light carpet"
+  description: "Move or resize one existing Light carpet on the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    marker_id:
+      name: "Marker ID"
+      description: "Use list_carpet_areas to find the Light carpet ID."
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      name: "Top (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      name: "Right (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      name: "Bottom (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+

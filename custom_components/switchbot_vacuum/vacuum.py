@@ -139,6 +139,43 @@ async def async_setup_entry(
     )
 
     platform.async_register_entity_service(
+        "add_dark_carpet",
+        {vol.Required("map_id"): str,
+         **{vol.Required(key): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+            for key in ("left", "top", "right", "bottom")}},
+        "async_add_dark_carpet",
+    )
+    platform.async_register_entity_service(
+        "update_dark_carpet",
+        {vol.Required("map_id"): str, vol.Required("marker_id"): str,
+         **{vol.Required(key): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+            for key in ("left", "top", "right", "bottom")}},
+        "async_update_dark_carpet",
+    )
+    platform.async_register_entity_service(
+        "add_light_carpet",
+        {vol.Required("map_id"): str,
+         **{vol.Required(key): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+            for key in ("left", "top", "right", "bottom")}},
+        "async_add_light_carpet",
+    )
+    platform.async_register_entity_service(
+        "update_light_carpet",
+        {vol.Required("map_id"): str, vol.Required("marker_id"): str,
+         **{vol.Required(key): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+            for key in ("left", "top", "right", "bottom")}},
+        "async_update_light_carpet",
+    )
+    platform.async_register_entity_service(
+        "remove_carpet", {vol.Required("map_id"): str, vol.Required("marker_id"): str},
+        "async_remove_carpet",
+    )
+    platform.async_register_entity_service(
+        "list_carpet_areas", {vol.Required("map_id"): str}, "async_list_carpet_areas",
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    platform.async_register_entity_service(
         "clean_combo",
         {
             vol.Required("mode"): vol.In(["sweep", "mop"]),
@@ -447,6 +484,56 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
             func_id = params.get("function_id", CMD_CLEAN)
             cmd_params = params.get("params", {})
             await self.coordinator.async_send_command(func_id, cmd_params)
+
+    async def async_add_dark_carpet(
+        self, map_id: str, left: float, top: float, right: float, bottom: float,
+    ) -> None:
+        """Add a persistent Dark carpet rectangle to the selected map."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action requires a Combo")
+        await self.coordinator.async_edit_combo_carpet(map_id, bounds=(left, top, right, bottom))
+
+    async def async_update_dark_carpet(
+        self, map_id: str, marker_id: str, left: float, top: float, right: float, bottom: float,
+    ) -> None:
+        """Move or resize one existing Dark carpet rectangle."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action requires a Combo")
+        await self.coordinator.async_edit_combo_carpet(
+            map_id, update_id=marker_id, bounds=(left, top, right, bottom)
+        )
+
+    async def async_add_light_carpet(
+        self, map_id: str, left: float, top: float, right: float, bottom: float,
+    ) -> None:
+        """Add a Light carpet rectangle to the selected map."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action requires a Combo")
+        await self.coordinator.async_edit_combo_carpet(
+            map_id, carpet_type="light", bounds=(left, top, right, bottom)
+        )
+
+    async def async_update_light_carpet(
+        self, map_id: str, marker_id: str, left: float, top: float, right: float, bottom: float,
+    ) -> None:
+        """Move or resize one existing Light carpet rectangle."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action requires a Combo")
+        await self.coordinator.async_edit_combo_carpet(
+            map_id, carpet_type="light", update_id=marker_id, bounds=(left, top, right, bottom)
+        )
+
+    async def async_remove_carpet(self, map_id: str, marker_id: str) -> None:
+        """Remove one persistent carpet marker."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action requires a Combo")
+        await self.coordinator.async_edit_combo_carpet(map_id, remove_id=marker_id)
+
+    async def async_list_carpet_areas(self, map_id: str) -> dict[str, Any]:
+        """List carpet markers on the selected map."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action requires a Combo")
+        return {"carpets": await self.coordinator.async_list_combo_carpet_areas(map_id)}
 
     async def async_clean_zone(
         self, map_id: str, left: float, top: float, right: float, bottom: float,

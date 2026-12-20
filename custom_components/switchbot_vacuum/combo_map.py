@@ -56,6 +56,8 @@ def prepare_combo_frame(data: bytes) -> tuple[bytes, str | None]:
             "refined/map.json": _read_member(source, "refined/map.json", 4096),
             "labels.json": _read_member(source, "labels.json", 2_000_000),
         }
+        if "markers.json" in source.namelist():
+            members["markers.json"] = _read_member(source, "markers.json", 2_000_000)
         info = json.loads(_read_member(source, "mapinfo.json", 8192)) if "mapinfo.json" in source.namelist() else {}
     identity = info.get("uuid") if isinstance(info, dict) else None
     frame = io.BytesIO()
@@ -106,6 +108,8 @@ def render_combo_map(data: bytes, track: list | None = None, pose: list | None =
         pgm = _read_member(archive, "refined/map.pgm", 1_100_000)
         meta = json.loads(_read_member(archive, "refined/map.json", 4096))
         labels = json.loads(_read_member(archive, "labels.json", 2_000_000))
+        markers = (json.loads(_read_member(archive, "markers.json", 2_000_000))
+                   if "markers.json" in archive.namelist() else {})
     header = re.match(rb"P5\s+(?:#[^\r\n]*[\r\n]+\s*)*(\d+)\s+(\d+)\s+(\d+)\s", pgm)
     if not header:
         raise ValueError("Unsupported occupancy image")
@@ -203,6 +207,23 @@ def render_combo_map(data: bytes, track: list | None = None, pose: list | None =
         label = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().upper()[:20]
         if label:
             captions.append((round(cx), round(cy), label))
+
+    # Persistent carpet markers are stored separately from room labels.
+    for marker in (markers.get("data") or [])[:100]:
+        if not isinstance(marker, dict) or marker.get("type") != "polygon":
+            continue
+        ident, geom = marker.get("id"), marker.get("geometry")
+        if not isinstance(ident, str) or not ident.startswith(("BLACK_CARPET_", "CARPET_")):
+            continue
+        if (not isinstance(geom, list) or len(geom) != 8 or
+                not all(type(v) in (int, float) and math.isfinite(v) for v in geom)):
+            continue
+        points = [point(x, y) for x, y in zip(geom[::2], geom[1::2])]
+        if any(not (-1 <= x <= width and -1 <= y <= height) for x, y in points):
+            continue
+        scaled = [(round(x * scale), round(y * scale)) for x, y in points]
+        for a, b in zip(scaled, scaled[1:] + scaled[:1]):
+            line(a, b, (106, 65, 139), thick=True)
 
     def project(p):
         if (not isinstance(p, (list, tuple)) or len(p) < 2

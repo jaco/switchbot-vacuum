@@ -22,6 +22,10 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
 from .combo_map import rectangle_to_world, render_combo_map
+from .combo_map_edit import (
+    MarkerUpdateError, download_carpet_areas, download_marker_context, marker_map_location, prepare_carpet_edit,
+    send_marker_update,
+)
 from .combo_private import (
     combo_error_codes, current_map_resource, download_combo_map, download_combo_report,
     zone_clean_parameters,
@@ -110,6 +114,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._combo_status_time: float = float('-inf')
         self._combo_room_refresh_running = False
         self._combo_room_lock = asyncio.Lock()
+        self._combo_map_edit_lock = asyncio.Lock()
         self.combo_map_image: bytes | None = None
         self.combo_map_route = "none"
         self._combo_frame: bytes | None = None
@@ -372,6 +377,74 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         except (ValueError, KeyError, TypeError, aiohttp.ClientError, TimeoutError, UpdateFailed) as exc:
             raise HomeAssistantError(f"Cannot prepare Combo zone ({type(exc).__name__})") from None
         await self.async_combo_private_command(1001, params)
+
+    async def async_list_combo_carpet_areas(self, map_id: str) -> list[dict[str, Any]]:
+        """Read carpet IDs from the selected current map."""
+        if not self._is_k10_combo():
+            raise HomeAssistantError("This action requires a Combo")
+        try:
+            await self._ensure_token()
+            maps = await self._combo_route_request("sweeper/v1/map/listMapv2", expected=100)
+            location = marker_map_location(maps, map_id)
+            policy = await self._combo_route_request("sweeper/v1/task/getPolicy", expected=100)
+            region = policy.get("awsRegion") or S3_REGION
+            if not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-\d+", region):
+                raise ValueError("Invalid storage region")
+            return await self.hass.async_add_executor_job(
+                download_carpet_areas, location[0], location[1], region, policy, map_id
+            )
+        except Exception as exc:
+            raise HomeAssistantError(f"Cannot read carpet areas ({type(exc).__name__})") from None
+
+    async def async_edit_combo_carpet(
+        self, map_id: str, *, remove_id: str | None = None, update_id: str | None = None,
+        carpet_type: str = "dark",
+        bounds: tuple[float, float, float, float] | None = None,
+    ) -> None:
+        """Edit a persistent carpet marker on the current docked Combo."""
+        if not self._is_k10_combo() or not self.device_mac:
+            raise HomeAssistantError("This service requires a K10+ Pro Combo")
+        async with self._combo_map_edit_lock:
+            try:
+                await self._ensure_token()
+                shadow = await self.async_get_properties([1010, 1055])
+                info = shadow.get(1055)
+                if isinstance(info, str):
+                    info = json.loads(info)
+                if shadow.get(1010) not in (2, 3) or not isinstance(info, dict) or info.get("mapID") != map_id:
+                    raise ValueError("The robot must be docked on the selected map")
+                maps = await self._combo_route_request("sweeper/v1/map/listMapv2", expected=100)
+                location = marker_map_location(maps, map_id)
+                policy = await self._combo_route_request("sweeper/v1/task/getPolicy", expected=100)
+                region = policy.get("awsRegion") or S3_REGION
+                if not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-\d+", region):
+                    raise ValueError("Invalid map storage region")
+                archive, snapshot = await self.hass.async_add_executor_job(
+                    download_marker_context, location[0], location[1], location[2], region, policy, map_id
+                )
+                markers = await self.hass.async_add_executor_job(
+                    lambda: prepare_carpet_edit(archive, map_id, remove_id=remove_id, update_id=update_id, bounds=bounds, carpet_type=carpet_type)
+                )
+                latest = await self._combo_route_request("sweeper/v1/map/listMapv2", expected=100)
+                if marker_map_location(latest, map_id) != location:
+                    raise ValueError("Map changed while preparing the edit")
+            except Exception as exc:
+                raise HomeAssistantError(f"Cannot prepare carpet edit ({type(exc).__name__})") from None
+            try:
+                await send_marker_update(
+                    self._combo_route_request, async_get_clientsession(self.hass), markers,
+                    device_id=self.device_mac, map_id=map_id, snapshot=snapshot,
+                )
+            except MarkerUpdateError as exc:
+                raise HomeAssistantError(
+                    f"Carpet update may have succeeded ({exc}). Check the SwitchBot app before retrying"
+                ) from None
+            except Exception:
+                raise HomeAssistantError(
+                    "Carpet update may have succeeded. Check the SwitchBot app before retrying"
+                ) from None
+            self._last_room_refresh = float("-inf")
+            await self.async_request_refresh()
 
     async def async_send_action(
         self, identifier: str, input_data: dict[str, Any] | None = None
