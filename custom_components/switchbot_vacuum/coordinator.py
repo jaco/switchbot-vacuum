@@ -21,6 +21,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
+from .combo_editor import (
+    StaleEditorError, check_editor_revision, download_editor_data, verify_editor_markers,
+)
 from .combo_map import rectangle_to_world, render_combo_map
 from .combo_map_edit import (
     MarkerUpdateError, download_carpet_areas, download_marker_context, marker_map_location, prepare_carpet_edit,
@@ -38,6 +41,7 @@ from .const import (
     API_TIMEOUT,
     APP_VERSION,
     CLIENT_ID,
+    CONF_CACHED_ROOMS,
     CONF_DEVICE_MAC,
     CONF_PASSWORD,
     CONF_PRODUCT_KEY,
@@ -106,7 +110,8 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self.user_id: str | None = None
         self._uuid: str = str(uuid.uuid4())
         self._token_expiry: float = 0
-        self._rooms: dict[str, str] = {}  # ROOM_ID -> name
+        cached = entry.options.get(CONF_CACHED_ROOMS, {})
+        self._rooms: dict[str, str] = self._validated_rooms(cached)
         self._last_room_refresh: float = 0
         self._k10_api: K10Api | None = None
         self._k10_group_id: str | None = None
@@ -138,6 +143,28 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             name=DOMAIN,
             update_interval=timedelta(seconds=UPDATE_INTERVAL_SECONDS),
         )
+
+    @staticmethod
+    def _validated_rooms(value: Any) -> dict[str, str]:
+        """Accept only room identifiers and names from the stored entry."""
+        if not isinstance(value, dict):
+            return {}
+        return {
+            key: name for key, name in value.items()
+            if isinstance(key, str) and re.fullmatch(r"(?:ROOM_|room)[A-Za-z0-9_-]+", key)
+            and isinstance(name, str) and 0 < len(name) <= 128
+        }
+
+    def _set_rooms(self, rooms: dict[str, str]) -> None:
+        """Persist successful discovery without replacing a cache on a failed read."""
+        rooms = self._validated_rooms(rooms)
+        if not rooms:
+            return
+        self._rooms = rooms
+        if self.entry.options.get(CONF_CACHED_ROOMS) != rooms:
+            self.hass.config_entries.async_update_entry(
+                self.entry, options={**self.entry.options, CONF_CACHED_ROOMS: rooms}
+            )
 
     def _is_k10(self) -> bool:
         """Return True if device is K10+."""
@@ -396,10 +423,31 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         except Exception as exc:
             raise HomeAssistantError(f"Cannot read carpet areas ({type(exc).__name__})") from None
 
+    async def async_combo_editor_data(self) -> dict[str, Any]:
+        """Read the current map and editable rectangles for the dashboard card."""
+        if not self._is_k10_combo() or not self._combo_map_id:
+            raise HomeAssistantError("A current Combo map is required")
+        try:
+            map_id = self._combo_map_id
+            await self._ensure_token()
+            maps = await self._combo_route_request("sweeper/v1/map/listMapv2", expected=100)
+            location = marker_map_location(maps, map_id)
+            policy = await self._combo_route_request("sweeper/v1/task/getPolicy", expected=100)
+            region = policy.get("awsRegion") or S3_REGION
+            if not isinstance(region, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-\d+", region):
+                raise ValueError("Invalid storage region")
+            result = await self.hass.async_add_executor_job(
+                download_editor_data, location[0], location[1], region, policy, map_id
+            )
+            return result
+        except Exception as exc:
+            raise HomeAssistantError(f"Cannot read editor map ({type(exc).__name__})") from None
+
     async def async_edit_combo_carpet(
         self, map_id: str, *, remove_id: str | None = None, update_id: str | None = None,
         carpet_type: str = "dark",
         bounds: tuple[float, float, float, float] | None = None,
+        expected_revision: str | None = None,
     ) -> None:
         """Edit a persistent carpet marker on the current docked Combo."""
         if not self._is_k10_combo() or not self.device_mac:
@@ -422,12 +470,19 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 archive, snapshot = await self.hass.async_add_executor_job(
                     download_marker_context, location[0], location[1], location[2], region, policy, map_id
                 )
+                if expected_revision is not None:
+                    await self.hass.async_add_executor_job(
+                        check_editor_revision, archive, map_id, expected_revision,
+                        remove_id or update_id, carpet_type, remove_id is not None
+                    )
                 markers = await self.hass.async_add_executor_job(
                     lambda: prepare_carpet_edit(archive, map_id, remove_id=remove_id, update_id=update_id, bounds=bounds, carpet_type=carpet_type)
                 )
                 latest = await self._combo_route_request("sweeper/v1/map/listMapv2", expected=100)
                 if marker_map_location(latest, map_id) != location:
                     raise ValueError("Map changed while preparing the edit")
+            except StaleEditorError as exc:
+                raise HomeAssistantError(str(exc)) from None
             except Exception as exc:
                 raise HomeAssistantError(f"Cannot prepare carpet edit ({type(exc).__name__})") from None
             try:
@@ -443,6 +498,28 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 raise HomeAssistantError(
                     "Carpet update may have succeeded. Check the SwitchBot app before retrying"
                 ) from None
+            if expected_revision is not None:
+                marker_id = remove_id or update_id or markers["data"][-1]["id"]
+                verified = False
+                # Cloud map publication can lag the upload. Retry reads only.
+                for delay in (0, 2, 5):
+                    if delay:
+                        await asyncio.sleep(delay)
+                    try:
+                        maps = await self._combo_route_request("sweeper/v1/map/listMapv2", expected=100)
+                        saved = marker_map_location(maps, map_id)
+                        verified = await self.hass.async_add_executor_job(
+                            verify_editor_markers, saved[0], saved[1], region, policy,
+                            map_id, markers, marker_id,
+                        )
+                        if verified:
+                            break
+                    except Exception as exc:
+                        _LOGGER.debug("Carpet verification read failed (%s)", type(exc).__name__)
+                if not verified:
+                    raise HomeAssistantError(
+                        "Save was sent but could not be verified. Check the SwitchBot app before retrying"
+                    ) from None
             self._last_room_refresh = float("-inf")
             await self.async_request_refresh()
 
@@ -558,9 +635,9 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 session = async_get_clientsession(self.hass)
                 api = await self._authorize_k10_api(session)
                 map_data, _ = await api.get_map(session)
-                self._rooms = {
+                self._set_rooms({
                     f"room{room_id}": name for room_id, name in room_names(map_data).items()
-                }
+                })
                 self._last_room_refresh = time.time()
             except (
                 aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, K10ProtocolError
@@ -586,7 +663,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                     room_ids.add(rid)
 
             if room_ids:
-                self._rooms = {f"room{rid}": f"room{rid}" for rid in sorted(room_ids)}
+                self._set_rooms({f"room{rid}": f"room{rid}" for rid in sorted(room_ids)})
                 self._last_room_refresh = time.time()
                 _LOGGER.info("Loaded %d K10+ rooms: %s", len(self._rooms), list(self._rooms))
         except Exception as exc:
@@ -628,7 +705,6 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                     raise ValueError("Map list rejected")
                 location = current_map_resource(maps.get("data") or {})
                 if location is None:
-                    self._rooms = {}
                     self.combo_map_image = None
                     self._combo_frame = None
                     self._combo_map_id = None
@@ -653,7 +729,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                 rooms, image, frame, map_id = await self.hass.async_add_executor_job(
                     download_combo_map, bucket, resource, region, creds
                 )
-                self._rooms = rooms
+                self._set_rooms(rooms)
                 if map_id != self._combo_map_id:
                     self._combo_track = []
                     self._combo_pose = None
@@ -849,7 +925,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         room_plans = props.get(PROP_ROOM_PLANS)
         rooms_from_plans = self._extract_rooms_from_room_plans(room_plans)
         if rooms_from_plans:
-            self._rooms = rooms_from_plans
+            self._set_rooms(rooms_from_plans)
             self._last_room_refresh = time.time()
             _LOGGER.info("Loaded %d rooms from room plans property", len(rooms_from_plans))
             return
@@ -900,7 +976,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
                         name = room.get("name", room_id)
                         if room_id.startswith("ROOM_"):
                             rooms[room_id] = name
-                    self._rooms = rooms
+                    self._set_rooms(rooms)
                     self._last_room_refresh = time.time()
                     _LOGGER.info("Loaded %d rooms from map", len(rooms))
         except Exception as exc:
@@ -1072,5 +1148,3 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "firmware": props.get(PROP_FIRMWARE, ""),
             "rooms": self._rooms,
         }
-
-

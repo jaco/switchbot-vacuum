@@ -174,6 +174,23 @@ async def async_setup_entry(
         "list_carpet_areas", {vol.Required("map_id"): str}, "async_list_carpet_areas",
         supports_response=SupportsResponse.ONLY,
     )
+    platform.async_register_entity_service(
+        "carpet_editor_data", {}, "async_carpet_editor_data",
+        supports_response=SupportsResponse.ONLY,
+    )
+    platform.async_register_entity_service(
+        "save_carpet_edit",
+        {
+            vol.Required("map_id"): str,
+            vol.Required("revision"): str,
+            vol.Required("operation"): vol.In(["add", "update", "remove"]),
+            vol.Optional("marker_id"): str,
+            vol.Optional("carpet_type"): vol.In(["light", "dark"]),
+            **{vol.Optional(key): vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+               for key in ("left", "top", "right", "bottom")},
+        },
+        "async_save_carpet_edit",
+    )
 
     platform.async_register_entity_service(
         "clean_combo",
@@ -529,6 +546,37 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
             raise HomeAssistantError("This action requires a Combo")
         await self.coordinator.async_edit_combo_carpet(map_id, remove_id=marker_id)
 
+    async def async_carpet_editor_data(self) -> dict[str, Any]:
+        """Return the current clean map and editable carpet rectangles."""
+        if not self._is_combo:
+            raise HomeAssistantError("This action requires a Combo")
+        return await self.coordinator.async_combo_editor_data()
+
+    async def async_save_carpet_edit(
+        self, map_id: str, revision: str, operation: str, marker_id: str | None = None,
+        carpet_type: str | None = None, **coordinates: float,
+    ) -> None:
+        """Save one explicitly selected edit against the loaded map revision."""
+        if not self._is_combo or not revision:
+            raise HomeAssistantError("A Combo and map revision are required")
+        keys = ("left", "top", "right", "bottom")
+        if operation == "remove":
+            if not marker_id or coordinates:
+                raise HomeAssistantError("Removal requires only a marker ID")
+            await self.coordinator.async_edit_combo_carpet(
+                map_id, remove_id=marker_id, expected_revision=revision
+            )
+            return
+        if (operation not in ("add", "update") or carpet_type not in ("light", "dark")
+                or set(coordinates) != set(keys)
+                or (operation == "update" and not marker_id)
+                or (operation == "add" and marker_id is not None)):
+            raise HomeAssistantError("Invalid carpet edit")
+        await self.coordinator.async_edit_combo_carpet(
+            map_id, update_id=marker_id, carpet_type=carpet_type,
+            bounds=tuple(coordinates[key] for key in keys), expected_revision=revision,
+        )
+
     async def async_list_carpet_areas(self, map_id: str) -> dict[str, Any]:
         """List carpet markers on the selected map."""
         if not self._is_combo:
@@ -640,6 +688,3 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         self._optimistic_update(K10_WORK_STATUS_CLEANING)
         # The immediate cloud read can still report the pre-start docked state.
         # Let the existing periodic coordinator poll observe the published status.
-
-
-

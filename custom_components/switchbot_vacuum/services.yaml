@@ -380,6 +380,76 @@ update_dark_carpet:
           mode: box
 
 
+carpet_editor_data:
+  name: "Read Combo carpet editor map"
+  description: "Return the clean map, editable rectangles and revision for the dashboard card."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+
+save_carpet_edit:
+  name: "Save Combo carpet edit"
+  description: "Save one carpet edit if the map revision still matches and the robot is docked."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      required: true
+      selector:
+        text:
+    revision:
+      required: true
+      selector:
+        text:
+    operation:
+      required: true
+      selector:
+        select:
+          options:
+            - add
+            - update
+            - remove
+    marker_id:
+      selector:
+        text:
+    carpet_type:
+      selector:
+        select:
+          options:
+            - light
+            - dark
+    left:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+
 add_light_carpet:
   name: "Add Combo light carpet"
   description: "Create a persistent Light carpet rectangle on the current docked Combo map."
@@ -485,4 +555,3 @@ update_light_carpet:
           max: 100
           step: 0.1
           mode: box
-
