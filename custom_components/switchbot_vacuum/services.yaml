@@ -1,6 +1,169 @@
+add_dark_carpet:
+  name: "Add Combo dark carpet"
+  description: "Create a persistent Dark carpet rectangle on the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      name: "Top (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      name: "Right (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      name: "Bottom (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+
+remove_carpet:
+  name: "Remove Combo carpet"
+  description: "Remove one carpet marker from the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    marker_id:
+      name: "Marker ID"
+      description: "Use list_carpet_areas to find the marker ID."
+      required: true
+      selector:
+        text:
+
+list_carpet_areas:
+  name: "List Combo carpet areas"
+  description: "Return carpet marker IDs on the selected current map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+
+clean_zone:
+  name: "Clean Combo zone"
+  description: "Clean one rectangle on the current Combo map. Coordinates are percentages of the full map image from its top left."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      description: "Copy map_id from the Combo Map camera attributes."
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    top:
+      name: "Top"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    right:
+      name: "Right"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    bottom:
+      name: "Bottom"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    mode:
+      name: "Cleaning mode"
+      default: sweep
+      selector:
+        select:
+          options:
+            - sweep
+            - mop
+    fan_level:
+      name: "Fan level"
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 4
+          step: 1
+    times:
+      name: "Passes"
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 2
+          step: 1
+
 clean_rooms:
   name: "Clean Rooms"
-  description: "Clean selected rooms. K10+ EU supports vacuum/mop, suction, passes and order; water overrides are S10 only."
+  description: "Clean selected rooms. Combo and K10+ EU support vacuum/mop, suction, passes and order. Water overrides are S10 only."
   target:
     entity:
       domain: vacuum
@@ -8,14 +171,14 @@ clean_rooms:
   fields:
     rooms:
       name: "Rooms"
-      description: "Room names or IDs from the selected vacuum (S10: ROOM_001; K10+: numeric or room1)."
+      description: "Room names or IDs from the selected vacuum (S10 or Combo: ROOM_001; K10+: numeric or room1)."
       required: true
       example: '["ROOM_013", "ROOM_008"]'
       selector:
         object:
     mode:
       name: "Clean Mode"
-      description: "S10: sweep, mop or sweep_mop (default). K10+: sweep or mop; omitted keeps current mode."
+      description: "S10: sweep, mop or sweep_mop (default). Combo or K10+: sweep or mop. Combo defaults to sweep."
       selector:
         select:
           options:
@@ -24,7 +187,7 @@ clean_rooms:
             - "sweep_mop"
     fan_level:
       name: "Fan Level"
-      description: "1=quiet, 2=standard, 3=strong, 4=max. S10 default: 1; K10+ omitted: keep each room setting."
+      description: "1=quiet, 2=standard, 3=strong, 4=max. S10 and Combo default: 1. K10+ omitted keeps each room setting."
       selector:
         number:
           min: 1
@@ -32,7 +195,7 @@ clean_rooms:
           step: 1
     water_level:
       name: "Water Level"
-      description: "S10 only: 1=low (default), 2=medium, 3=high. Leave omitted for K10+."
+      description: "S10 only: 1=low (default), 2=medium, 3=high. Leave omitted for Combo and K10+."
       selector:
         number:
           min: 1
@@ -61,3 +224,334 @@ force_refresh:
     entity:
       domain: vacuum
       integration: switchbot_vacuum
+
+clean_combo:
+  name: "Clean Combo"
+  description: "Start a K10+ Pro Combo sweep or mop using the SwitchBot API."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    mode:
+      name: "Mode"
+      required: true
+      selector:
+        select:
+          options:
+            - "sweep"
+            - "mop"
+    fan_level:
+      name: "Fan level"
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4
+          step: 1
+    times:
+      name: "Passes"
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 2639999
+          step: 1
+
+set_combo_volume:
+  name: "Set Combo volume"
+  description: "Set the K10+ Pro Combo speaker volume."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    volume:
+      name: "Volume"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+
+set_combo_parameters:
+  name: "Set Combo cleaning parameters"
+  description: "Change the K10+ Pro Combo fan level and number of passes."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    fan_level:
+      name: "Fan level"
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4
+          step: 1
+    times:
+      name: "Passes"
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 2639999
+          step: 1
+
+list_combo_scenes:
+  name: "List SwitchBot scenes"
+  description: "Return manual scenes on the configured SwitchBot API account."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+
+run_combo_scene:
+  name: "Run SwitchBot scene"
+  description: "Run all actions in a manual SwitchBot scene, including actions for other devices."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    scene_id:
+      name: "Scene ID"
+      description: "ID returned by List SwitchBot scenes."
+      required: true
+      selector:
+        text:
+
+update_dark_carpet:
+  name: "Update Combo dark carpet"
+  description: "Move or resize one existing Dark carpet on the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    marker_id:
+      name: "Marker ID"
+      description: "Use list_carpet_areas to find the Dark carpet ID."
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      name: "Top (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      name: "Right (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      name: "Bottom (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+
+
+carpet_editor_data:
+  name: "Read Combo carpet editor map"
+  description: "Return the clean map, editable rectangles and revision for the dashboard card."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+
+save_carpet_edit:
+  name: "Save Combo carpet edit"
+  description: "Save one carpet edit if the map revision still matches and the robot is docked."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      required: true
+      selector:
+        text:
+    revision:
+      required: true
+      selector:
+        text:
+    operation:
+      required: true
+      selector:
+        select:
+          options:
+            - add
+            - update
+            - remove
+    marker_id:
+      selector:
+        text:
+    carpet_type:
+      selector:
+        select:
+          options:
+            - light
+            - dark
+    left:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+
+add_light_carpet:
+  name: "Add Combo light carpet"
+  description: "Create a persistent Light carpet rectangle on the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      name: "Top (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      name: "Right (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      name: "Bottom (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+
+update_light_carpet:
+  name: "Update Combo light carpet"
+  description: "Move or resize one existing Light carpet on the current docked Combo map."
+  target:
+    entity:
+      domain: vacuum
+      integration: switchbot_vacuum
+  fields:
+    map_id:
+      name: "Map ID"
+      required: true
+      selector:
+        text:
+    marker_id:
+      name: "Marker ID"
+      description: "Use list_carpet_areas to find the Light carpet ID."
+      required: true
+      selector:
+        text:
+    left:
+      name: "Left (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    top:
+      name: "Top (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    right:
+      name: "Right (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box
+    bottom:
+      name: "Bottom (%)"
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          mode: box

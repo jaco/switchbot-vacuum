@@ -8,6 +8,7 @@ CONF_USERNAME: Final = "username"
 CONF_PASSWORD: Final = "password"
 CONF_DEVICE_MAC: Final = "device_mac"
 CONF_PRODUCT_KEY: Final = "product_key"
+CONF_CACHED_ROOMS: Final = "cached_rooms"
 
 # API
 API_AUTH_HOST: Final = "https://account.api.switchbot.net"
@@ -17,12 +18,14 @@ API_TIMEOUT: Final = 30
 DEVICE_TYPE_S10: Final = "WoSweeperOrigin"
 DEVICE_TYPE_K10: Final = "WoSweeperMini"
 DEVICE_TYPE_K10PRO: Final = "WoSweeperMiniPro"
-SUPPORTED_DEVICE_TYPES: Final = {DEVICE_TYPE_S10, DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO}
+DEVICE_TYPE_K10_COMBO: Final = "91AgWZ1n"
+SUPPORTED_DEVICE_TYPES: Final = {DEVICE_TYPE_S10, DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO, DEVICE_TYPE_K10_COMBO}
 
 DEVICE_TYPE_TO_MODEL: Final = {
     DEVICE_TYPE_S10: "Floor Cleaning Robot S10",
     DEVICE_TYPE_K10: "Mini Robot Vacuum K10+",
     DEVICE_TYPE_K10PRO: "Mini Robot Vacuum K10+ Pro",
+    DEVICE_TYPE_K10_COMBO: "Mini Robot Vacuum K10+ Pro Combo",
 }
 
 # K10+ WorkingStatus values (verified from APK VacuumUtil.smali)

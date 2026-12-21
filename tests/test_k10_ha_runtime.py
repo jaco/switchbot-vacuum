@@ -131,7 +131,13 @@ class K10EntityTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(
             [call.args[0] for call in platform.async_register_entity_service.call_args_list],
-            ["clean_rooms", "force_refresh"],
+            [
+                "clean_rooms", "clean_zone", "add_dark_carpet", "update_dark_carpet",
+                "add_light_carpet", "update_light_carpet", "remove_carpet", "list_carpet_areas",
+                "carpet_editor_data", "save_carpet_edit",
+                "clean_combo", "list_combo_scenes", "run_combo_scene", "set_combo_parameters",
+                "set_combo_volume", "force_refresh",
+            ],
         )
 
     async def test_service_schema_does_not_inject_s10_options(self):
@@ -412,3 +418,4 @@ class CredentialFlowTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

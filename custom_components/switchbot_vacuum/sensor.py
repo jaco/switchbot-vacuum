@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -11,14 +12,15 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO, DOMAIN, ERROR_CODES, WORK_STATUS_FAULT
+from .const import DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO, DEVICE_TYPE_K10_COMBO, DOMAIN, ERROR_CODES, WORK_STATUS_FAULT
 from .coordinator import SwitchBotS10Coordinator
+from .combo_private import combo_error_type
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,9 +81,13 @@ async def async_setup_entry(
     coordinator: SwitchBotS10Coordinator = hass.data[DOMAIN][entry.entry_id]
     device_type = entry.data.get("device_type", "")
 
-    entities: list[SensorEntity] = [SwitchBotVacuumError(coordinator)]
+    entities: list[SensorEntity] = [SwitchBotVacuumBattery(coordinator)]
+    if device_type == DEVICE_TYPE_K10_COMBO:
+        entities.append(SwitchBotComboError(coordinator))
+    else:
+        entities.append(SwitchBotVacuumError(coordinator))
 
-    if device_type not in (DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO):
+    if device_type not in (DEVICE_TYPE_K10, DEVICE_TYPE_K10PRO, DEVICE_TYPE_K10_COMBO):
         entities.extend(
             SwitchBotCleanSummarySensor(coordinator, desc)
             for desc in CLEAN_SUMMARY_SENSORS
@@ -109,6 +115,30 @@ async def async_setup_entry(
     coordinator.async_add_listener(_async_add_new_rooms)
 
 
+class SwitchBotVacuumBattery(
+    CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity
+):
+    """Battery level reported by the vacuum."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Battery"
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: SwitchBotS10Coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_mac}_battery"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, coordinator.device_mac)},
+        )
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the reported battery percentage."""
+        return self.coordinator.data.get("battery")
+
+
 class SwitchBotRoomSensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
     """Sensor representing a room known to the vacuum."""
 
@@ -127,6 +157,11 @@ class SwitchBotRoomSensor(CoordinatorEntity[SwitchBotS10Coordinator], SensorEnti
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.device_mac)},
         )
+
+    @property
+    def available(self) -> bool:
+        """Mark a removed room unavailable."""
+        return super().available and self._room_id in self.coordinator.data.get("rooms", {})
 
     @property
     def native_value(self) -> str:
@@ -168,6 +203,41 @@ class SwitchBotCleanSummarySensor(CoordinatorEntity[SwitchBotS10Coordinator], Se
         if raw is None:
             return None
         return round(raw * self.entity_description.scale, 1)
+
+
+class SwitchBotComboError(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
+    """Report errors from the Combo's private status response."""
+
+    _attr_icon = "mdi:alert-circle-outline"
+
+    def __init__(self, coordinator: SwitchBotS10Coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.device_mac}_error"
+        self._attr_name = "Error"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, coordinator.device_mac)})
+
+    @property
+    def available(self) -> bool:
+        """Mark the sensor unavailable when the error list is missing."""
+        return super().available and self.coordinator.data.get("combo_error_codes") is not None
+
+    @property
+    def native_value(self) -> str | None:
+        """Report the first active error."""
+        codes = self.coordinator.data.get("combo_error_codes")
+        if codes is None:
+            return None
+        return combo_error_type(codes[0]) if codes else "none"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose every reported code for automations."""
+        codes = self.coordinator.data.get("combo_error_codes")
+        return {
+            "error_codes": codes,
+            "error_types": [combo_error_type(code) for code in codes] if codes is not None else None,
+            "work_status": self.coordinator.data.get("work_status"),
+        }
 
 
 class SwitchBotVacuumError(CoordinatorEntity[SwitchBotS10Coordinator], SensorEntity):
@@ -215,3 +285,5 @@ def _resolve_error(error_code: int) -> str:
         error_code,
     )
     return f"error_{error_code}"
+
+

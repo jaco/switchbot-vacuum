@@ -4,14 +4,15 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.switchbot_vacuum.const import (
     WORK_STATUS_CHARGE_DONE,
     WORK_STATUS_CHARGING,
     WORK_STATUS_CLEANING,
-    WORK_STATUS_GO_CHARGE,
-    WORK_STATUS_PAUSED,
-    WORK_STATUS_STANDBY,
+    WORK_STATUS_GO_CHARGE_2,
+    WORK_STATUS_PAUSED_2,
+    CMD_GO_CHARGE,
 )
 from custom_components.switchbot_vacuum.vacuum import SwitchBotS10Vacuum
 
@@ -60,26 +61,21 @@ class TestVacuumState:
 
     def test_activity_paused(self, mock_coordinator):
         """Test paused status maps to PAUSED."""
-        mock_coordinator.data["work_status"] = WORK_STATUS_PAUSED
+        mock_coordinator.data["work_status"] = WORK_STATUS_PAUSED_2
         vac = SwitchBotS10Vacuum(mock_coordinator)
         assert vac.activity.value == "paused"
 
     def test_activity_returning(self, mock_coordinator):
         """Test go charge maps to RETURNING."""
-        mock_coordinator.data["work_status"] = WORK_STATUS_GO_CHARGE
+        mock_coordinator.data["work_status"] = WORK_STATUS_GO_CHARGE_2
         vac = SwitchBotS10Vacuum(mock_coordinator)
         assert vac.activity.value == "returning"
 
     def test_activity_idle_when_standby(self, mock_coordinator):
-        """Test standby maps to IDLE."""
-        mock_coordinator.data["work_status"] = WORK_STATUS_STANDBY
+        """Test the observed sleeping status maps to IDLE."""
+        mock_coordinator.data["work_status"] = 21
         vac = SwitchBotS10Vacuum(mock_coordinator)
         assert vac.activity.value == "idle"
-
-    def test_battery_level(self, mock_coordinator):
-        """Test battery level is read from data."""
-        vac = SwitchBotS10Vacuum(mock_coordinator)
-        assert vac.battery_level == 85
 
     def test_fan_speed(self, mock_coordinator):
         """Test fan speed maps from fan_level."""
@@ -132,7 +128,7 @@ class TestVacuumCommands:
         vac = SwitchBotS10Vacuum(mock_coordinator)
         await vac.async_return_to_base()
         args = mock_coordinator.async_send_command.call_args
-        assert args[0][0] == 1008  # CMD_GO_CHARGE
+        assert args[0][0] == CMD_GO_CHARGE
 
     @pytest.mark.asyncio
     async def test_set_fan_speed(self, mock_coordinator):
@@ -148,7 +144,7 @@ class TestVacuumCommands:
         """Test clean_rooms with room IDs."""
         vac = SwitchBotS10Vacuum(mock_coordinator)
         await vac.async_clean_rooms(
-            rooms=["ROOM_013", "ROOM_008"],
+            rooms=["ROOM_013", "ROOM_001"],
             mode="mop",
             fan_level=1,
             water_level=2,
@@ -166,6 +162,34 @@ class TestVacuumCommands:
 
 class TestRoomNameResolution:
     """Test that clean_rooms accepts room names, not just IDs."""
+
+    @pytest.mark.asyncio
+    async def test_unknown_room_is_rejected(self, mock_coordinator):
+        """An unknown room must never trigger a cleaning command."""
+        vac = SwitchBotS10Vacuum(mock_coordinator)
+        with pytest.raises(HomeAssistantError, match="unknown or ambiguous"):
+            await vac.async_clean_rooms(rooms=["Kitchen", "Missing"])
+        mock_coordinator.async_send_command.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_ambiguous_room_is_rejected(self, mock_coordinator):
+        """Duplicate room names require an explicit ID."""
+        mock_coordinator.data["rooms"]["ROOM_014"] = "Kitchen"
+        vac = SwitchBotS10Vacuum(mock_coordinator)
+        with pytest.raises(HomeAssistantError, match="unknown or ambiguous"):
+            await vac.async_clean_rooms(rooms=["Kitchen"])
+        mock_coordinator.async_send_command.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_unsupported_pro_never_starts_full_clean(self, mock_coordinator):
+        """A room request cannot start a whole-house clean."""
+        vac = SwitchBotS10Vacuum(mock_coordinator)
+        vac._is_k10_pro = True
+        mock_coordinator.async_send_action = AsyncMock()
+        with pytest.raises(HomeAssistantError, match="not supported"):
+            await vac.async_clean_rooms(rooms=["Kitchen"])
+        mock_coordinator.async_send_action.assert_not_awaited()
+        mock_coordinator.async_send_command.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_resolve_room_names(self, mock_coordinator):
@@ -216,3 +240,4 @@ class TestForceRefresh:
         await vac.async_force_refresh()
         mock_coordinator.async_refresh_rooms.assert_called_once()
         mock_coordinator.async_refresh.assert_called_once()
+
