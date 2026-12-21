@@ -134,6 +134,7 @@ class K10EntityTests(unittest.IsolatedAsyncioTestCase):
             [
                 "clean_rooms", "clean_zone", "add_dark_carpet", "update_dark_carpet",
                 "add_light_carpet", "update_light_carpet", "remove_carpet", "list_carpet_areas",
+                "carpet_editor_data", "save_carpet_edit",
                 "clean_combo", "list_combo_scenes", "run_combo_scene", "set_combo_parameters",
                 "set_combo_volume", "force_refresh",
             ],
