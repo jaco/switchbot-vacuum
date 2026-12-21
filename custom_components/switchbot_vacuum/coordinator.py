@@ -21,6 +21,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .combo_api import ComboApi, ComboApiError, CONF_API_TOKEN, CONF_API_SECRET
+from .combo_settings import combo_mode
 from .combo_editor import (
     StaleEditorError, check_editor_revision, download_editor_data, verify_editor_markers,
 )
@@ -119,6 +120,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         self._combo_status_time: float = float('-inf')
         self._combo_room_refresh_running = False
         self._combo_room_lock = asyncio.Lock()
+        self._combo_start_lock = asyncio.Lock()
         self._combo_map_edit_lock = asyncio.Lock()
         self.combo_map_image: bytes | None = None
         self.combo_map_route = "none"
@@ -366,6 +368,82 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
         await self._combo_api().execute_scene(scene_id)
         self._combo_status_time = float("-inf")
         await self.async_request_refresh()
+
+    async def async_combo_start(self) -> None:
+        """Start or resume the Combo using fresh account status and settings."""
+        if not self._is_k10_combo():
+            raise HomeAssistantError("This action is only available for the Combo")
+        async with self._combo_start_lock:
+            try:
+                await self._ensure_token()
+                response = await self.async_get_k10_status()
+                status = response.get("status")
+                if isinstance(status, str):
+                    status = json.loads(status)
+                if not isinstance(status, dict):
+                    raise ValueError("Missing status")
+                if status.get("online_status") != "online":
+                    raise HomeAssistantError("The Combo is offline")
+                errors = combo_error_codes(status.get("errorList"))
+                if errors is None or errors:
+                    raise HomeAssistantError("Check the Combo's reported errors before starting")
+                work_status = status.get("workStatus")
+                if type(work_status) is not int:
+                    raise ValueError("Missing work status")
+                if work_status == 11:
+                    function_id, params = 1009, {"0": "resume"}
+                elif work_status in (1, 2, 3, 21):
+                    props = await self.async_get_properties([PROP_CLEAN_MODE])
+                    mode = props.get(PROP_CLEAN_MODE)
+                    if isinstance(mode, str):
+                        mode = json.loads(mode)
+                    mode = combo_mode(mode, {})
+                    function_id, params = 1001, {
+                        "0": "clean_all", "1": {"force_order": False, "mode": dict(mode)},
+                    }
+                else:
+                    raise HomeAssistantError("The Combo is busy; check its state before starting")
+            except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError,
+                    UpdateFailed) as exc:
+                raise HomeAssistantError(
+                    f"Cannot prepare Combo start ({type(exc).__name__})"
+                ) from None
+            await self.async_combo_private_command(function_id, params)
+
+    async def async_combo_set_settings(self, changes: dict) -> None:
+        """Set suction or passes without starting; verify the entire mode."""
+        if not self._is_k10_combo():
+            raise HomeAssistantError("This action is only available for the Combo")
+        async with self._combo_start_lock:
+            try:
+                await self._ensure_token()
+                props = await self.async_get_properties([PROP_CLEAN_MODE])
+                current = props.get(PROP_CLEAN_MODE)
+                if isinstance(current, str):
+                    current = json.loads(current)
+                proposed = combo_mode(current, changes)
+                if proposed != current:
+                    await self.async_combo_private_command(1043, {"0": proposed})
+                    for attempt in range(3):
+                        if attempt:
+                            await asyncio.sleep(1)
+                        check = await self.async_get_properties([PROP_CLEAN_MODE])
+                        value = check.get(PROP_CLEAN_MODE)
+                        if isinstance(value, str):
+                            value = json.loads(value)
+                        if combo_mode(value, {}) == proposed:
+                            break
+                    else:
+                        raise HomeAssistantError(
+                            "Combo settings were sent but could not be verified. Check the app before retrying"
+                        )
+                if self.data is not None:
+                    self.async_set_updated_data({**self.data, "clean_mode": proposed})
+            except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError,
+                    UpdateFailed) as exc:
+                raise HomeAssistantError(
+                    f"Cannot verify Combo settings ({type(exc).__name__}); check the app before retrying"
+                ) from None
 
     async def async_combo_private_command(self, function_id: int, params: dict[str, Any]) -> None:
         """Send a captured Combo command once using the account connection."""
@@ -1074,6 +1152,16 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             self._combo_status_time = time.monotonic()
         public_status = self._combo_status
         errors = combo_error_codes(status.get("errorList"))
+        mode = {}
+        try:
+            props = await self.async_get_properties([PROP_CLEAN_MODE])
+            value = props.get(PROP_CLEAN_MODE)
+            if isinstance(value, str):
+                value = json.loads(value)
+            mode = combo_mode(value, {})
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError,
+                UpdateFailed) as exc:
+            _LOGGER.debug("Combo cleaning settings unavailable (%s)", type(exc).__name__)
         self._schedule_combo_route(status.get("workStatus"))
         return {
             "online": status.get("online_status") == "online",
@@ -1088,7 +1176,7 @@ class SwitchBotS10Coordinator(DataUpdateCoordinator):
             "combo_online_status": public_status.get("onlineStatus") if public_status.get("onlineStatus") in (
                 "online", "offline",
             ) else None,
-            "clean_mode": {},
+            "clean_mode": mode,
             "clean_summary": {},
             "rooms": self._rooms,
             "firmware": "",

@@ -46,6 +46,7 @@ from .const import (
     K10_WORK_STATUS_STANDBY,
 )
 from .combo_api import ComboApiError
+from .combo_settings import COMBO_SUCTION
 from .combo_private import room_clean_parameters
 from .coordinator import SwitchBotS10Coordinator
 from .k10_api import K10ProtocolError
@@ -253,10 +254,10 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
         self._is_combo = device_type == DEVICE_TYPE_K10_COMBO
         if self._is_combo:
             self._attr_supported_features = (
-                VacuumEntityFeature.STATE | VacuumEntityFeature.PAUSE | VacuumEntityFeature.RETURN_HOME
+                VacuumEntityFeature.STATE | VacuumEntityFeature.START
+                | VacuumEntityFeature.PAUSE | VacuumEntityFeature.RETURN_HOME
+                | VacuumEntityFeature.FAN_SPEED
             )
-            if coordinator.combo_controls_configured:
-                self._attr_supported_features |= VacuumEntityFeature.START | VacuumEntityFeature.FAN_SPEED
             self._attr_fan_speed_list = K10_FAN_SPEED_LIST
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.device_mac)},
@@ -311,7 +312,10 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     def fan_speed(self) -> str | None:
         """Return current fan speed."""
         if self._is_combo:
-            return None
+            mode = self.coordinator.data.get("clean_mode", {})
+            level = mode.get("fan_level") if isinstance(mode, dict) else None
+            return next((name.lower() for name, value in COMBO_SUCTION.items()
+                         if type(level) is int and level == value), None)
         mode = self.coordinator.data.get("clean_mode", {})
         if self._is_k10 or self._is_k10_pro:
             level = mode.get("fan_level", 0) if isinstance(mode, dict) else 0
@@ -397,9 +401,7 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     async def async_start(self) -> None:
         """Start cleaning."""
         if self._is_combo:
-            await self._async_combo_command("startClean", {
-                "action": "sweep", "param": {"fanLevel": 1, "times": 1},
-            })
+            await self.coordinator.async_combo_start()
             return
         if self._is_k10 or self._is_k10_pro:
             await self.coordinator.async_send_action(
@@ -462,11 +464,10 @@ class SwitchBotS10Vacuum(CoordinatorEntity[SwitchBotS10Coordinator], StateVacuum
     async def async_set_fan_speed(self, fan_speed: str, **kwargs: Any) -> None:
         """Set fan speed."""
         if self._is_combo:
-            if fan_speed not in K10_FAN_SPEEDS:
+            levels = {name.lower(): value for name, value in COMBO_SUCTION.items()}
+            if fan_speed not in levels:
                 raise HomeAssistantError("Unsupported Combo fan speed")
-            await self._async_combo_command("changeParam", {
-                "fanLevel": K10_FAN_SPEEDS[fan_speed] + 1, "times": 1,
-            })
+            await self.coordinator.async_combo_set_settings({"fan_level": levels[fan_speed]})
             return
         if self._is_k10:
             if fan_speed not in K10_FAN_SPEEDS:

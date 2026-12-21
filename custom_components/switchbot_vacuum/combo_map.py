@@ -100,7 +100,10 @@ def rectangle_to_world(
     return [world(left, top), world(right, top), world(right, bottom), world(left, bottom)]
 
 
-def render_combo_map(data: bytes, track: list | None = None, pose: list | None = None) -> bytes:
+def render_combo_map(
+    data: bytes, track: list | None = None, pose: list | None = None,
+    *, show_carpet: bool = True,
+) -> bytes:
     """Render the saved map, optional recorded track and last reported pose."""
     if len(data) > 40_000_000:
         raise ValueError("Map archive exceeds size limit")
@@ -209,7 +212,7 @@ def render_combo_map(data: bytes, track: list | None = None, pose: list | None =
             captions.append((round(cx), round(cy), label))
 
     # Persistent carpet markers are stored separately from room labels.
-    for marker in (markers.get("data") or [])[:100]:
+    for marker in (markers.get("data") or [])[:100] if show_carpet else []:
         if not isinstance(marker, dict) or marker.get("type") != "polygon":
             continue
         ident, geom = marker.get("id"), marker.get("geometry")
