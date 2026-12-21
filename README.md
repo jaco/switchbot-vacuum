@@ -370,7 +370,8 @@ The integration checks the whole settings object after changing suction or
 passes and never automatically resends a command after a failed confirmation.
 
 The device-page selectors and revised Start path have automated regression
-coverage. Physical verification through these HA controls is still pending.
+coverage. The deployed controls were confirmed working by the tester. A separately
+observed whole-map Start/resume cycle is still pending.
 Optional public API actions for explicit cleaning parameters, speaker volume
 and manual scenes remain available with developer credentials.
 
@@ -464,6 +465,15 @@ The following actions edit persistent carpet rectangles on the current map while
 Use the Map camera's `map_id` attribute. Rectangle edges are percentages of the full camera image measured from the top left, as with `clean_zone`. Use the Actions developer tool to enter the target, map ID and bounds. For updates and removal, first list the areas to obtain the marker ID. Changes are saved to the SwitchBot map. Refresh the map after editing and check the result in the app. If a write fails or times out, check the map before retrying.
 
 Light and Dark carpet creation and removal were checked on a K10+ Pro Combo. The private map API may change without notice.
+
+
+### Planned room selection on the map
+
+For the K10+ Pro Combo and S20, the intended next map feature is to click or tap
+a room and send that vacuum to clean it. This is planned work. The current
+carpet editor edits carpet rectangles and does not provide room selection.
+Combo room-cleaning actions already exist. S20 room-start requests and the
+shared map interaction still need model-specific implementation and testing.
 
 ### Planned work
 
