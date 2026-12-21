@@ -317,7 +317,7 @@ K10+ controls require an internet connection and use an unofficial cloud API, wh
 
 The Combo works independently of Home Assistant's SwitchBot Cloud integration. Status, map discovery, room cleaning, pause and return to base use this integration's SwitchBot account connection. For public API controls, open **Settings → Devices & services → SwitchBot Vacuum → Configure** and enter the SwitchBot developer API token and secret from the SwitchBot app. The integration validates them against the selected Combo. Removing the credentials disables public API controls while leaving the private account connection available.
 
-With developer credentials configured, the standard vacuum actions also start a sweep at fan level 1 for one pass and change suction. Pause and return to base use the private account connection. The fan-speed action also sets the pass count to one. Use `switchbot_vacuum.set_combo_parameters` to change fan level and passes without starting a clean. Public status also exposes the reported task type and online status as vacuum attributes. Use `switchbot_vacuum.clean_combo` for an explicit `mode` (sweep or mop), `fan_level` (1–4) and `times`. Use `switchbot_vacuum.set_combo_volume` for volume (0–100).
+The standard Start/resume and fan-speed actions use the private account connection and preserve the current mode and pass count. The device page also exposes Suction and Cleaning passes selectors; these do not start cleaning. Use `switchbot_vacuum.set_combo_parameters` to change fan level and passes without starting a clean. Public status also exposes the reported task type and online status as vacuum attributes. Use `switchbot_vacuum.clean_combo` for an explicit `mode` (sweep or mop), `fan_level` (1–4) and `times`. Use `switchbot_vacuum.set_combo_volume` for volume (0–100).
 
 Fit the appropriate cleaning attachment before starting. The developer-credential controls use the [SwitchBot public API](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/robot-vacuum/k10-pro-combo.md). All Combo controls require internet access. The private room and zone command paths have been verified on a K10+ Pro Combo. Public API features require separate developer credentials as described above.
 
@@ -339,7 +339,8 @@ MIT
 | Function | Availability |
 | --- | --- |
 | Sweep or mop, fan level, passes | Public API via `clean_combo` |
-| Pause, dock, fan speed | Standard vacuum actions via public API |
+| Start/resume, pause, dock and fan speed | Standard vacuum actions using account connection |
+| Global suction and cleaning passes | Device-page selectors using account connection |
 | Change fan level and passes | `set_combo_parameters` via public API |
 | Speaker volume | `set_combo_volume` via public API |
 | Battery, working status, task type, online status | Status polling, with public credentials for public status |
@@ -352,6 +353,26 @@ MIT
 | Station operations, scheduling, quiet hours, maintenance and history | No documented Combo public API controls; private support unverified |
 
 The Combo API documents task types such as `cleanRoom` and `cleanArea` for reporting only. These values do not provide room IDs or map data. The Combo uses its own private map endpoints and reads room labels from the current map archive. The public API does not document a separate resume, stop, or locate command for this model.
+
+### Combo device controls
+
+The device page exposes **Suction** (Quiet, Standard, Strong, Max) and
+**Cleaning passes** (1 or 2). These are global app settings, independent of
+room and zone command overrides. Changing either selector does not start a
+clean. The vacuum details also expose the standard fan-speed control.
+
+Start, resume, suction, pause and return to dock use the integration's existing
+SwitchBot account connection. No developer token or secret is needed for these
+standard controls. Start reads current status and settings, preserves the
+selected vacuum/mop mode, suction and pass count, and resumes an existing paused
+job. It rejects an offline, busy or faulty robot, or unrecognised settings.
+The integration checks the whole settings object after changing suction or
+passes and never automatically resends a command after a failed confirmation.
+
+The device-page selectors and revised Start path have automated regression
+coverage. Physical verification through these HA controls is still pending.
+Optional public API actions for explicit cleaning parameters, speaker volume
+and manual scenes remain available with developer credentials.
 
 ### Combo error reporting
 
